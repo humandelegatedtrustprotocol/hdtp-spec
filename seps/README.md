@@ -55,3 +55,4 @@ SEP it carries moves to `Final`, naming that version.
 | [0010](0010-a-root-names-its-successor.md) | A root names its successor | Draft |
 | [0011](0011-the-transport.md) | The transport | Draft |
 | [0012](0012-a-statement-under-the-leaf-key.md) | A statement under the leaf key | Draft |
+| [0013](0013-a-root-from-a-keepsake.md) | A root from a keepsake | Draft |
