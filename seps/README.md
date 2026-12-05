@@ -52,3 +52,4 @@ SEP it carries moves to `Final`, naming that version.
 | [0007](0007-a-sealing-key-of-its-own.md) | A sealing key of its own | Draft |
 | [0008](0008-the-current-chain-for-whoever-names-the-root.md) | The current chain for whoever names the root | Draft |
 | [0009](0009-the-card-as-a-pointer.md) | The card as a pointer | Draft |
+| [0010](0010-a-root-names-its-successor.md) | A root names its successor | Draft |
