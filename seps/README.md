@@ -56,3 +56,4 @@ SEP it carries moves to `Final`, naming that version.
 | [0011](0011-the-transport.md) | The transport | Draft |
 | [0012](0012-a-statement-under-the-leaf-key.md) | A statement under the leaf key | Draft |
 | [0013](0013-a-root-from-a-keepsake.md) | A root from a keepsake | Draft |
+| [0014](0014-a-trustee-may-move-an-identity-to-a-new-root.md) | A trustee may move an identity to a new root | Draft |
