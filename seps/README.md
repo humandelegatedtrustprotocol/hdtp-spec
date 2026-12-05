@@ -50,3 +50,4 @@ SEP it carries moves to `Final`, naming that version.
 | [0005](0005-a-closed-envelope.md) | A closed envelope | Accepted |
 | [0006](0006-two-forms-of-a-thread-id.md) | Two forms of a `thread_id` | Accepted |
 | [0007](0007-a-sealing-key-of-its-own.md) | A sealing key of its own | Draft |
+| [0008](0008-the-current-chain-for-whoever-names-the-root.md) | The current chain for whoever names the root | Draft |
