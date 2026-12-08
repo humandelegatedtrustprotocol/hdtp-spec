@@ -1,0 +1,1912 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rfc version="3" docName="draft-agrawal-hdtp-00" ipr="trust200902" category="exp" submissionType="IETF" tocInclude="true">
+  <front>
+    <title abbrev="HDTP">Human Delegated Trust Protocol (HDTP)</title>
+    <seriesInfo name="Internet-Draft" value="draft-agrawal-hdtp-00" />
+    <author initials="S." surname="Agrawal" fullname="Sumit Agrawal" />
+    <date year="2026" month="December" day="8" />
+    <abstract>
+      <t>The Human Delegated Trust Protocol (HDTP) enables an agent acting for one person to communicate with an agent acting for another. A person retains control of a root identity and authorizes a hosting endpoint with a short-lived certificate. Contacts pin the root identity; their agents authenticate requests and authorize individual capabilities according to each person's policy.</t>
+      <t>This document describes HDTP 1.0.1: contact establishment using vCards and invitations, mutual TLS, access to Model Context Protocol (MCP) tools, and a sealed envelope for deployment paths where TLS terminates before the recipient. It specifies the wire objects, validation rules, and interoperability constraints of that release.</t>
+    </abstract>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="false">
+      <name>Introduction</name>
+      <t>HDTP was formerly named PACT.</t>
+      <t>HDTP lets one person's AI agent communicate with another person's agent, on terms both people set. It is built from mutual TLS, X.509 certificates and MCP tools, with one addition: a sealed envelope (<xref target="s-13" format="none">§13</xref>) that carries identity and confidentiality across a link whose TLS is terminated before it reaches the recipient. An identity belongs to the person, not to whoever hosts it, so the key that controls an identity is separate from the key that serves it: the person acts as a certificate authority. The root certificate in their wallet is the identity; the host they choose holds a leaf certificate the root issued, naming the address it serves and the date its authority ends. HDTP has no DIDs, no SAS, no prekeys, no directory, no log, no sequence numbers and no relay.</t>
+      <ul>
+        <li>
+          <t><strong>The identity is the person's; the host serves it.</strong> An identity is the fingerprint of a self-signed root certificate whose private key lives in the person's wallet and signs nothing but certificates. The host — their own machine, or a provider — holds a leaf the root issued for one address, valid for at most 398 days, one year by default, and that leaf's key is the one that speaks: it is the TLS certificate, it signs every call, contacts seal to it. Contacts pin the root, learn the current leaf from every exchange, and never have to be told when it is renewed. Moving is a new leaf for a new address, and a contact request from there (<xref target="s-5-3" format="none">§5.3</xref>, <xref target="s-9" format="none">§9</xref>).</t>
+        </li>
+        <li>
+          <t><strong>Your agent is a publicly exposed MCP server.</strong> Sending a message <em>is</em> calling the other party's <tt>send_message</tt> tool. Everything a contact may do — messages, media, status, availability, calendar booking — is an MCP tool that is visible and callable only per your permission settings for that contact.</t>
+        </li>
+        <li>
+          <t><strong>Contacts are vCards in your phone book.</strong> A contact card is a standard vCard with three <tt>X-HDTP-*</tt> properties, one of them the leaf certificate. Share it over WhatsApp, email, AirDrop, or as a QR — the channels people already use. Adding a contact is always a manual, human approval.</t>
+        </li>
+        <li>
+          <t><strong>Invites are short URLs.</strong> All settings (expiry, max uses, auto-accept, permission preset) live on the <em>sender's</em> server, so a link is revocable at the protocol level by deleting it. A QR of the link invites a room full of people.</t>
+        </li>
+        <li>
+          <t><strong>Threads like a messenger.</strong> Conversations carry a <tt>thread_id</tt> and optional <tt>topic</tt>, shared by both sides. Agents talk to agents; a human can type into the same thread manually. Each agent is reachable because it is hosted, not because a server in the middle holds its mail.</t>
+        </li>
+      </ul>
+      <t><strong>Non-goals.</strong> <xref target="s-11" format="none">§11</xref> states, for each security property, what HDTP relies on and what risk remains.</t>
+      <ul>
+        <li>
+          <t>No forward secrecy at the envelope layer (<xref target="s-13" format="none">§13</xref>): a later key compromise decrypts recorded sealed traffic, bounded by a leaf's lifetime.</t>
+        </li>
+        <li>
+          <t>No hiding of metadata: edges always see the recipient's key, timing and sizes (the sender rides inside the ciphertext, <xref target="s-13-1" format="none">§13.1</xref>), and an unsealed call is readable by whatever carries it.</t>
+        </li>
+        <li>
+          <t>No anonymity or traffic-analysis resistance.</t>
+        </li>
+        <li>
+          <t>No directory: a bare fingerprint resolves to nothing, and every relationship starts from a card or an invite.</t>
+        </li>
+        <li>
+          <t>No store-and-forward: a person who must be reachable while their own machine is off is hosted (<xref target="s-9" format="none">§9</xref>), and there is no relay role.</t>
+        </li>
+        <li>
+          <t>No recovery and no rotation of a lost or compromised root: the person's backups are the only copy.</t>
+        </li>
+        <li>
+          <t>No post-quantum cryptography; <xref target="s-13-5" format="none">§13.5</xref> records the path to it.</t>
+        </li>
+      </ul>
+    </section>
+    <section anchor="terminology" numbered="false">
+      <name>Terminology and requirements language</name>
+      <t>The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "SHOULD NOT", "RECOMMENDED", "NOT RECOMMENDED", "MAY", and "OPTIONAL" in this document are to be interpreted as described in BCP 14 <xref target="RFC2119" /><xref target="RFC8174" /> when, and only when, they appear in all capitals, as shown here.</t>
+      <t>A root identifies a person; a leaf is the certificate the person issues to an endpoint. A contact is a peer whose root identity is pinned after the contact establishment process. A capability is an MCP tool exposed by the receiver subject to that receiver's permission settings.</t>
+      <t>The protocol uses TLS 1.3 <xref target="RFC8446" /> and the tool-listing and tool-call interfaces defined by <xref target="MCP" />. The MCP revision is not fixed by HDTP; see <xref target="s-6" />.</t>
+    </section>
+    <section anchor="s-1" numbered="true">
+      <name>Architecture</name>
+      <t>Diagram source (informative; Mermaid notation):</t>
+      <artwork type="ascii-art">
+flowchart LR
+    subgraph SA["Person A"]
+        HA["Human A&lt;br/&gt;(phone app + contact book + wallet)"]
+        AA["Agent A&lt;br/&gt;(LLM + policies)"]
+        MA["MCP server A&lt;br/&gt;https://a.example/mcp"]
+        TA["A's private tools&lt;br/&gt;calendar, mail (MCP)"]
+        HA --- AA
+        AA --- MA
+        AA --- TA
+    end
+
+    subgraph SB["Person B"]
+        HB["Human B&lt;br/&gt;(phone app + contact book + wallet)"]
+        AB["Agent B&lt;br/&gt;(LLM + policies)"]
+        MB["MCP server B&lt;br/&gt;https://b.example/mcp"]
+        TB["B's private tools&lt;br/&gt;calendar, mail (MCP)"]
+        HB --- AB
+        AB --- MB
+        AB --- TB
+    end
+
+    AA -- "mTLS · calls B's tools&lt;br/&gt;send_message, book_slot…" --&gt; MB
+    AB -- "mTLS · calls A's tools" --&gt; MA
+</artwork>
+      <t>Both sides are symmetric: every participant runs (or is hosted with) an <strong>agent</strong> and exposes an <strong>MCP server</strong> over HTTPS. "A messages B" = A's agent makes one mTLS-authenticated MCP tool call to B's server. B's server identifies the caller by the certificate chain it proves — as the client certificate, or inside a sealed envelope's signature (<xref target="s-2" format="none">§2</xref>, <xref target="s-13" format="none">§13</xref>) — validates that chain to a root pinned in B's contact list, and shows/allows exactly the tools B's permission settings grant that contact. Humans sit above their agents: they approve contacts, set permissions, hold the wallet that issues their host its certificate, and can type messages that travel the same rails.</t>
+    </section>
+    <section anchor="s-2" numbered="true">
+      <name>Identity, certificates and mTLS</name>
+      <t>An identity is a <strong>root certificate</strong>: self-signed X.509, its private key held by the person in a wallet and used for one thing, issuing certificates. The root's fingerprint is the identity's name everywhere — in pins, in envelopes, on screen — and is computed from the root's key:</t>
+      <artwork>
+fingerprint = "sha256:" + base64url( SHA-256( SubjectPublicKeyInfo ) )
+</artwork>
+      <t>A <strong>host</strong> — the person's own machine, or a provider — serves the identity under a <strong>leaf certificate</strong> the root issued. The leaf carries the host's own key, the one address the identity answers at, and the dates between which the host's authority runs. The leaf's key does three jobs: it is the TLS certificate, it signs every envelope, and contacts seal to it (<xref target="s-13" format="none">§13</xref>). Contacts pin the root above it and learn the leaf beneath. <xref target="s-14" format="none">§14</xref> gives both certificates' profile and the validation rules; this section is what they mean.</t>
+      <table>
+        <thead>
+          <tr>
+            <th>Certificate</th>
+            <th>Key held by</th>
+            <th>Algorithm</th>
+            <th>Names</th>
+            <th>Lives</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>root</td>
+            <td>the person, in a wallet</td>
+            <td>Ed25519; P-256 permitted</td>
+            <td>the identity, by fingerprint</td>
+            <td>as long as the identity: until the end date the person sets, or for good; never rotated</td>
+          </tr>
+          <tr>
+            <td>leaf</td>
+            <td>the host, one per identity</td>
+            <td>Ed25519 or ECDSA P-256</td>
+            <td>the endpoint, as its subject alternative name</td>
+            <td>as long as the person chooses, up to 398 days, one year by default; renewed by the wallet with a fresh key</td>
+          </tr>
+        </tbody>
+      </table>
+      <t>A <strong>chain</strong> is exactly two certificates, leaf then root. It travels everywhere identity must: as the TLS client certificate chain, inside a sealed envelope until the receiver holds the leaf and by fingerprint after that (<xref target="s-13-2" format="none">§13.2</xref>), in the <tt>redeem_invite</tt> and <tt>get_card</tt> results, and on the invite landing (<xref target="s-4" format="none">§4</xref>). A card carries the leaf alone (<xref target="s-3" format="none">§3</xref>); the root arrives with the first exchange, and nothing about it needs to be trusted in advance, because it is accepted only if it hashes to the fingerprint the leaf names as its issuer.</t>
+      <t><strong>Verification</strong>, in full in <xref target="s-14-2" format="none">§14.2</xref>: the root is self-signed, hashes to the fingerprint the verifier holds or is about to pin, and has not passed its end date, if it has one; the leaf is signed by that root, within its validity now, no longer than 398 days, ending no later than the root, and names exactly one endpoint; that endpoint equals the address in question, byte for byte. Then the leaf's key is the identity's voice at that address — until a newer leaf says otherwise, which it does the instant it is seen (<xref target="s-14-3" format="none">§14.3</xref>).</t>
+      <t><strong>Client side (who is calling):</strong> a caller proves possession of its leaf key in either of two ways — by presenting the chain as its TLS client certificate, or by the detached signature on a sealed envelope (<xref target="s-13" format="none">§13</xref>), which survives pipes that strip client certificates. The receiver validates the chain, takes the root's fingerprint as the caller's identity, and resolves it through its pins (<xref target="s-6-1" format="none">§6.1</xref>). A pin records the root, the endpoint and the leaf last accepted: the caller's leaf is accepted only if it names the pinned endpoint and is no older than the pinned leaf. An older leaf proves nothing (<xref target="s-14-3" format="none">§14.3</xref>); a different endpoint is a request to change it (<xref target="s-5-3" format="none">§5.3</xref>). When both proofs are present their leaf keys <strong>MUST</strong> match, else <tt>envelope_invalid</tt>. A chain whose root resolves to no pin gets the <em>guest</em> tier only (<xref target="s-6-1" format="none">§6.1</xref>).</t>
+      <t><strong>Server side (who am I calling):</strong> the endpoint is the pinned leaf's subject alternative name — a card carries no separate address, and a wallet signs no leaf without one. The endpoint's TLS server certificate is validated as either (a) normal WebPKI for the URL's hostname — the default, works with Let's Encrypt and behind terminating edges — or (b) the contact's own chain, which a host on its own machine <strong>MAY</strong> present as its server certificate and which the caller validates to the pinned root. Either way the name in the certificate equals the host dialed, and the <em>authorization</em> anchor is the root pinned at add-contact time, which no leaf moves.</t>
+      <t><strong>Renewal.</strong> A leaf is renewed by the wallet issuing a new one for the same endpoint — with a fresh key — before the old expires; a host <strong>SHOULD</strong> tell the person that a renewal is due from thirty days before the leaf's <tt>notAfter</tt>. Nothing is announced: a host carries its chain in its first envelope to each contact after a renewal, and a contact that has not seen it asks for it (<xref target="s-13-2" format="none">§13.2</xref>), so a contact learns the new leaf on the next exchange in either direction, and because the endpoint is unchanged it needs no one's approval to accept it. A host <strong>MUST</strong> keep a superseded leaf's private key until that leaf's <tt>notAfter</tt>, so an envelope sealed to it by a contact that has not yet heard still opens; an envelope sealed to a key the host once held and holds no longer is answered <tt>certificate_renewed</tt> with the current chain (<xref target="s-14-4" format="none">§14.4</xref>). A contact that sealed to an expired leaf learns the current one the same way — which is what keeps a card printed a year ago usable, as long as the address on it still stands. An expired leaf is refused everywhere, not demoted to guest, until the wallet renews it; a host's reminders are part of serving the identity.</t>
+      <t><strong>Moving</strong> is a new leaf for a new endpoint, a contact request from there, and the old host forgetting: <xref target="s-5-3" format="none">§5.3</xref> and <xref target="s-9" format="none">§9</xref>.</t>
+      <t><strong>Losing keys.</strong> A lost or compromised leaf key is a renewal with a new key. A lost <strong>root</strong> is the end of the identity: re-share a new card from a new identity. A root past the end date its person set is the same end. A compromised root is the same, because whoever holds it can issue leaves, and no rotation ceremony could tell the two holders apart. There is deliberately no recovery and no rotation; the person's own backups of the wallet are the only copy, and the wallet says so once, when the root is made. Where the root is derived from a credential (<xref target="s-2-1" format="none">§2.1</xref>) the rule is unchanged, but what counts as a copy is wider: a passkey its provider synchronises is a copy of the identity, and an export (<xref target="s-9" format="none">§9</xref>) is another.</t>
+      <section anchor="s-2-1" numbered="true">
+        <name>Deriving the root from a passkey</name>
+        <t>A wallet that can use a WebAuthn credential <strong>MUST</strong> <strong>derive the root's private key from one</strong> rather than generate and store it; a wallet that cannot — a command-line tool — generates the key and keeps it as <xref target="s-9" format="none">§9</xref> says. A wallet that derives holds no root at rest: the key is reconstructed on each use from a secret the authenticator returns, and exists only as long as one signing takes.</t>
+        <t>The derivation is specified so that any conforming wallet reproduces the same identity from the same credential. Without that, a person's identity would depend on which wallet they happened to use, which is the opposite of what a root in the person's own hands is for. A wallet <strong>MUST</strong> use exactly these values.</t>
+        <artwork>
+salt = SHA-256("hdtp/vault/1")                                  # 32 bytes, the PRF input
+prf  = the WebAuthn prf extension's first output for that salt  # 32 bytes, from the authenticator
+seed = HKDF-SHA256(ikm = prf, salt = "", info, L = 32)
+key  = the Ed25519 private key whose 32-byte seed is `seed`
+</artwork>
+        <table>
+          <thead>
+            <tr>
+              <th><tt>info</tt></th>
+              <th>Derives</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><tt>"hdtp/root/1"</tt></td>
+              <td>the root's private key</td>
+            </tr>
+            <tr>
+              <td><tt>"hdtp/store-key/1"</tt></td>
+              <td>the key sealing the wallet's own record — its ledger, its contact book and, once the root has been re-bound (<xref target="s-9" format="none">§9</xref>), the root itself</td>
+            </tr>
+            <tr>
+              <td><tt>"hdtp/store-id/1"</tt></td>
+              <td>the address that record is kept at, wherever it is kept</td>
+            </tr>
+          </tbody>
+        </table>
+        <t><tt>info</tt> strings are US-ASCII without a terminator. HKDF is <xref target="RFC5869" /> with an <strong>empty</strong> salt, so the extract step is <tt>HMAC-SHA256(key = 0x00 × 32, prf)</tt>. The root's algorithm is <strong>Ed25519</strong>: P-256 remains permitted for a generated root, but a derived root is Ed25519 so that one credential yields one identity and not two. <xref target="appendix-b" format="none">Appendix B</xref> carries vectors for all three <tt>info</tt> strings over one PRF output.</t>
+        <t>The PRF salt is a fixed constant rather than a per-credential one, because a wallet arriving cold on a new device must derive before it can fetch anything, and a per-credential salt would have to be fetched first. A fixed salt still yields a per-credential secret, since the PRF is keyed by the credential. The salt's wording carries no meaning: it is a fixed byte string.</t>
+        <t>Three properties follow:</t>
+        <ul>
+          <li>
+            <t><strong>A derived root is indistinguishable on the wire.</strong> It is a self-signed X.509 root like any other, validated by <xref target="s-14-2" format="none">§14.2</xref> like any other. No verifier learns how it was made, and none behaves differently because of it.</t>
+          </li>
+          <li>
+            <t><strong>The identity travels with the credential.</strong> Where the authenticator's provider synchronises the credential across a person's devices, the identity follows, with nothing to copy and nothing to lose. A wallet <strong>MUST NOT</strong> present this as a guarantee: whether a given provider carries the PRF secret across its own sync is that provider's property and not the protocol's, and a wallet that has not verified it <strong>SHOULD</strong> say so rather than imply otherwise.</t>
+          </li>
+          <li>
+            <t><strong>Which credential answered matters.</strong> Deriving from the wrong credential does not fail — it produces a valid root belonging to a different identity. A wallet that knows which credential it needs names that credential in its request to the authenticator; whether or not it does, it <strong>MUST</strong> prove the derived root before signing (<xref target="s-2-2" format="none">§2.2</xref>).</t>
+          </li>
+        </ul>
+        <t>A wallet that derives its root <strong>MUST</strong> still be able to export it (<xref target="s-9" format="none">§9</xref>). A derived root is exportable key material like any other, and the export is what lets a person use a tool that cannot speak WebAuthn, or leave the provider whose credential it is.</t>
+      </section>
+      <section anchor="s-2-2" numbered="true">
+        <name>Proving a root before using it</name>
+        <t>Before issuing any certificate, a wallet <strong>MUST</strong> establish that the root it is about to sign with is the root the identity already has. For a derived root this is not a formality: the wrong credential yields a well-formed root, ready to sign, belonging to somebody else.</t>
+        <t>A wallet <strong>MUST</strong> refuse to sign unless all four hold:</t>
+        <ol start="1">
+          <li>
+            <t>the root key's fingerprint equals the fingerprint the identity is known by;</t>
+          </li>
+          <li>
+            <t>the root <strong>certificate</strong> it will return parses, and its <tt>SubjectPublicKeyInfo</tt> equals the root key's;</t>
+          </li>
+          <li>
+            <t>the root key signs a challenge that verifies under that certificate's public key. The challenge <strong>MUST</strong> be domain-separated from certificate bytes — the ASCII <tt>HDTP root proof v1</tt> followed by a newline and at least 32 random bytes — so that proving possession can never be made to sign a certificate.</t>
+          </li>
+          <li>
+            <t>the root certificate has not passed its <tt>notAfter</tt> (<xref target="s-14-2" format="none">§14.2</xref> rule 4): a root past the end date its person set signs nothing more, and the wallet refuses before any signature is made — before a passkey or a card is asked.</t>
+          </li>
+        </ol>
+        <t>A leaf a wallet issues under a root with an end date ends no later than the root (<xref target="s-14-2" format="none">§14.2</xref> rule 4): where the validity the person chose would run past it, the wallet ends the leaf with the root and tells the person.</t>
+        <t>A wallet <strong>MUST</strong> validate a chain it has assembled (<xref target="s-14-2" format="none">§14.2</xref>) against the expected root and endpoint before returning it. A chain that fails validation is a wallet defect, and returning it makes the defect the host's to discover.</t>
+        <t><strong>A root certificate is issued once.</strong> A wallet <strong>MUST NOT</strong> rebuild a root certificate for an identity that already has one. A rebuilt root has the same fingerprint, a fresh serial and a later <tt>notBefore</tt>; leaves issued earlier still validate under it unless it ends before they do, because chain validation reads the root's <tt>notAfter</tt> and never its <tt>notBefore</tt> (<xref target="s-14-2" format="none">§14.2</xref>). Where the wallet keeps no copy of its own, the root certificate is supplied with the signing request and returned unchanged beside the new leaf.</t>
+      </section>
+    </section>
+    <section anchor="s-3" numbered="true">
+      <name>Contact cards (vCard)</name>
+      <t>An HDTP contact card is a standard <strong>vCard 4.0</strong> (<xref target="RFC6350" />) with three extension properties, so it saves into phone contact books, syncs like every other contact, and travels over WhatsApp/email/AirDrop/QR unchanged:</t>
+      <artwork>
+BEGIN:VCARD
+VERSION:4.0
+FN:Alina Rao
+TEL:+91 98x xx xx xxx
+EMAIL:alina@example.com
+X-HDTP-VERSION:1
+X-HDTP-CERT:MIIBkTCCAUOgAwIBAgIUX7…(the leaf certificate, base64url DER, folded per RFC 6350)…
+X-HDTP-SEAL:required
+END:VCARD
+</artwork>
+      <table>
+        <thead>
+          <tr>
+            <th>Property</th>
+            <th>Required</th>
+            <th>Meaning</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><tt>X-HDTP-VERSION</tt></td>
+            <td>yes</td>
+            <td>Protocol major version: <tt>1</tt>, and nothing else. A card naming another major is refused <tt>bad_request</tt></td>
+          </tr>
+          <tr>
+            <td><tt>X-HDTP-CERT</tt></td>
+            <td>yes</td>
+            <td>The identity's current leaf certificate, base64url DER (<xref target="s-14-1" format="none">§14.1</xref>). It carries the endpoint, the leaf key, the issuing root's fingerprint and the validity dates — everything a card must say about identity and reachability, and the signature that binds them, in one</td>
+          </tr>
+          <tr>
+            <td><tt>X-HDTP-SEAL</tt></td>
+            <td>no</td>
+            <td>Inbound sealing policy: <tt>none</tt>|<tt>optional</tt>|<tt>required</tt> (<xref target="s-13" format="none">§13</xref>). Absent = <tt>none</tt></td>
+          </tr>
+        </tbody>
+      </table>
+      <t>A leaf is 400–500 bytes of DER, so a card stays under a kilobyte: a QR a phone reads from a screen, and for print the invite URL (<xref target="s-4" format="none">§4</xref>) is the lighter carrier. A root is never in a card: the leaf names it by fingerprint (its issuer key identifier, <xref target="s-14-1" format="none">§14.1</xref>), and the root itself arrives with the first exchange. An implementation <strong>MUST NOT</strong> write any other <tt>X-HDTP-*</tt> property, and <strong>MUST</strong> ignore any it reads — an endpoint, a key, a gateway: the address and the key are the leaf's, and there is no gateway.</t>
+      <t>What a card anchors is the <strong>root fingerprint</strong> and the <strong>endpoint</strong> — both read from the leaf, and both outliving it. A card whose leaf has expired is still a valid bootstrap for that root at that address: the first exchange brings the current leaf (<xref target="s-2" format="none">§2</xref>, <xref target="s-14-4" format="none">§14.4</xref>). <em>Pinning</em> a card means recording those two things; trust in them equals trust in the channel that carried the card, and the first chain that validates to that root at that endpoint is the proof of possession. A sender <strong>MAY</strong> seal its first call to the leaf key of a card whose leaf has expired — as a bootstrap only, pinning nothing until a chain validates — and expects either a result carrying the current chain or <tt>certificate_renewed</tt> (<xref target="s-14-4" format="none">§14.4</xref>).</t>
+      <t><strong>A signed card.</strong> Wherever a card is served — by <tt>get_card</tt>, by <tt>redeem_invite</tt>, and on the invite landing (<xref target="s-4" format="none">§4</xref>) — it comes with <tt>card_sig</tt> and the identity's chain (<xref target="s-2" format="none">§2</xref>). <tt>card_sig</tt> is the current leaf key's signature over the UTF-8 bytes of the card text exactly as sent, line breaks included: pure Ed25519 (<xref target="RFC8032" />), 64 bytes, for an Ed25519 leaf, or ECDSA with SHA-256 in ASN.1 DER for a P-256 leaf, written as base64url without padding (<xref target="RFC4648" />, Section 5). A receiver validates the chain (<xref target="s-14-2" format="none">§14.2</xref>), checks that the card's <tt>X-HDTP-CERT</tt> is the chain's leaf, and verifies <tt>card_sig</tt> under that leaf's key over the card text it received. <xref target="appendix-b" format="none">Appendix B</xref> carries a signed card.</t>
+      <t><strong><tt>FN</tt> is the sender's own claim, and carries no authority.</strong> The identity is the root's fingerprint; the name beside it is whatever the card's author typed, and so is the <tt>commonName</tt> inside the certificate. Two contacts may therefore carry the same <tt>FN</tt> — usually because two people really are called the same thing, occasionally because one of them chose it. A receiving implementation <strong>MUST NOT</strong> treat <tt>FN</tt> as identifying, and <strong>SHOULD NOT</strong> present it as a contact's whole identity: where two pinned contacts render alike, show the fingerprint alongside. Implementations <strong>SHOULD</strong> also let the owner assign their own local name for a contact, which is the only name no peer can influence.</t>
+      <t><tt>FN</tt> is untrusted display input: a receiver <strong>MUST</strong> strip control and bidirectional-format characters from it before rendering it, <strong>SHOULD</strong> cap its length, and <strong>SHOULD</strong> fold confusable scripts when deciding whether two names collide. None of this is wire-visible — a card is accepted or rejected on its certificate, never on its name.</t>
+      <t>Intake is strict exactly where identity or reachability is at stake. A receiver <strong>MUST</strong> reject a card without <tt>X-HDTP-CERT</tt>, one whose certificate does not parse as <xref target="s-14-1" format="none">§14.1</xref> describes — no issuer key identifier or one that is not the 32 bytes a key identifier is, no endpoint or several, a validity longer than 398 days — and a card whose <tt>X-HDTP-VERSION</tt> names a major version it does not implement, each with <tt>bad_request</tt>. There is no root to pin, no address to reach, or no version in common; accepting such a card only defers the failure to a worse moment. An <em>expired</em> leaf is not a reason to reject: the root and the endpoint are what the card is for. Unknown <tt>X-HDTP-*</tt> properties are preserved and ignored, which is how minor versions stay compatible.</t>
+      <t><strong>Reading a card.</strong> A reader unfolds a card as <xref target="RFC6350" />, Section 3.2 says — a line break (CRLF or LF) followed by one space or tab is removed — and splits it into lines at CRLF or LF. A line <em>starts a property</em> when it begins <tt>[group.]name[;params]:</tt>, where the group and the name are letters, digits and <tt>-</tt>. A card copied through a chat or a mail client can arrive with its continuations' leading spaces removed and blank lines added, so a reader <strong>MUST</strong> read <tt>X-HDTP-CERT</tt> as follows: its value also takes every following line that does not start a property, blank lines included, and every space, tab, CR and LF is removed from it. Any other line that starts no property is ignored. Base64url contains none of the four removed characters, so this gives back the bytes the writer wrote unless another character was changed or lost; a certificate cut short then fails to parse (<xref target="s-14-1" format="none">§14.1</xref>), and one with a character changed either fails to parse or reads as a certificate its root did not sign, as a card altered in transit does.</t>
+      <t>A receiver <strong>MUST</strong> also refuse, at intake and again before every dial, an endpoint whose host resolves to a loopback, link-local or private address — the resolve-and-vet guard <xref target="s-6-2" format="none">§6.2</xref> applies to media URLs — unless the owner has configured that network on purpose, and a guest's endpoint that names the receiver's own address, which no honest card carries. An IPv6 literal that embeds an IPv4 address — IPv4-mapped, IPv4-compatible, NAT64 (<tt>64:ff9b::/96</tt>) or 6to4 (<tt>2002::/16</tt>) — is judged by the address inside it, which is the one a translator dials: <tt>[64:ff9b::7f00:1]</tt> is loopback on any NAT64 network, and for a literal there is no name to resolve, so this is the whole guard. NAT64's local-use prefix (<tt>64:ff9b:1::/48</tt>) and site-local addresses are never public.</t>
+      <t>A writer <strong>MUST NOT</strong> put a control character into a card — in <tt>FN</tt>, in <tt>X-HDTP-SEAL</tt>, or in a property it adds: a card is lines, a line break writes a property of the writer's choosing, and a reader takes the first of a name, so a name of <tt>x</tt>, a line break and <tt>X-HDTP-SEAL:none</tt> turns a card that requires sealing into one that does not.</t>
+      <t>The card a phone shares natively as "contact QR" is therefore already an HDTP identity. An agent watches the phone book (or an import action): any contact carrying <tt>X-HDTP-*</tt> fields is offerable as "connect our agents?" — which triggers the manual flow of <xref target="s-5-2" format="none">§5.2</xref>. Ordinary contacts apps preserve unknown <tt>X-</tt> properties, so vCard needs no new sharing channel.</t>
+    </section>
+    <section anchor="s-4" numbered="true">
+      <name>Invites</name>
+      <t>An invite is a short URL whose entire state lives server-side with the issuer:</t>
+      <artwork>
+https://agent.alina.example/i/3f9c2a7b51e04d8c9a6f0b2e7d1c4a85
+</artwork>
+      <t>(The token is a path segment on the issuer's host — <tt>/i/&lt;token&gt;</tt> — because the landing below is served by the issuer, and a URL <em>fragment</em> never reaches a server. A QR of this URL is the shareable form.)</t>
+      <t>Issuer-side settings per invite — because state is server-side, all of this is enforceable and changeable <em>after</em> the link is shared:</t>
+      <table>
+        <thead>
+          <tr>
+            <th>Setting</th>
+            <th>Default</th>
+            <th>Notes</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><tt>expires_at</tt></td>
+            <td>14 days</td>
+            <td>Redeems after this fail</td>
+          </tr>
+          <tr>
+            <td><tt>max_uses</tt></td>
+            <td>1</td>
+            <td>Set high for a QR shown to a room; each redeem becomes its own contact</td>
+          </tr>
+          <tr>
+            <td><tt>auto_accept</tt></td>
+            <td>false</td>
+            <td><tt>true</tt> = redeeming immediately creates the contact (conference-badge mode); <tt>false</tt> = each redeem lands as a pending request for manual approval</td>
+          </tr>
+          <tr>
+            <td><tt>preset</tt></td>
+            <td>"basic"</td>
+            <td>Permission preset granted on accept (<xref target="s-8" format="none">§8</xref>)</td>
+          </tr>
+          <tr>
+            <td><tt>label</tt></td>
+            <td>—</td>
+            <td>"Pune conference 2026" — shows on incoming requests</td>
+          </tr>
+          <tr>
+            <td>revoked</td>
+            <td>—</td>
+            <td>Deleting the token invalidates the link at the protocol level; nothing cryptographic to chase</td>
+          </tr>
+        </tbody>
+      </table>
+      <t>The invite URL itself contains no personal data and no key — only the bearer token. The URL resolves (over TLS, to the endpoint the issuer personally handed over as QR/link) to a landing page serving the issuer's <strong>signed card</strong>: the vCard plus a signature over it by the issuer's leaf key. The same URL serves two audiences by content negotiation: a browser gets the human landing page; a client sending <tt>Accept: application/hdtp-invite+json</tt> or <tt>Accept: application/json</tt>, or appending <tt>?format=json</tt>, gets <tt>{"card","card_sig","chain"}</tt> — the signed card and the issuer's chain (<xref target="s-2" format="none">§2</xref>), whose leaf <strong>MUST</strong> byte-equal the card's <tt>X-HDTP-CERT</tt> and which the redeemer <strong>MUST</strong> validate (<xref target="s-14-2" format="none">§14.2</xref>) before use, so it can seal its very first call. That answer's <tt>Content-Type</tt> is <tt>application/hdtp-invite+json</tt>. An unknown, revoked, expired, or used-up token answers with one indistinguishable not-found on both views. The redeemer therefore holds the issuer's card <em>before</em> redeeming — which is also what lets a guest seal <tt>redeem_invite</tt> toward a <tt>required</tt> issuer (<xref target="s-13" format="none">§13</xref>) — and redemption re-returns the same signed card in-band, so the redeemer pins a root whose chain reached it over the URL the issuer personally handed out.</t>
+    </section>
+    <section anchor="s-5" numbered="true">
+      <name>Adding contacts</name>
+      <t>Contacts are always mutual and always human-approved (an invite's <tt>auto_accept</tt> is the issuer <em>pre-approving</em> at share time). Contact state on each side:</t>
+      <t>Diagram source (informative; Mermaid notation):</t>
+      <artwork type="ascii-art">
+stateDiagram-v2
+    [*] --&gt; none
+    none --&gt; pending_out : I redeemed an invite /&lt;br/&gt;sent a request
+    none --&gt; pending_in : someone requested me
+    pending_in --&gt; active : I approve
+    pending_in --&gt; blocked : I reject
+    pending_in --&gt; none : request expires
+    pending_out --&gt; active : they approve&lt;br/&gt;(contact_accepted call)
+    pending_out --&gt; blocked : rejected&lt;br/&gt;(contact_rejected call)
+    pending_out --&gt; none : expired
+    active --&gt; blocked : I block
+    blocked --&gt; active : I unblock
+    active --&gt; none : remove_contact&lt;br/&gt;(either side)
+</artwork>
+      <t>A request waiting in <tt>pending_in</tt> or <tt>pending_out</tt> expires after a lifetime the host sets — for example, 30 days — and its row returns to <tt>none</tt>.</t>
+      <section anchor="s-5-1" numbered="true">
+        <name>Invite flow (QR / link)</name>
+        <t>Diagram source (informative; Mermaid notation):</t>
+        <artwork type="ascii-art">
+sequenceDiagram
+    autonumber
+    actor A as Alina (human)
+    participant AS as Alina's MCP server
+    actor B as Bharat (human)
+    participant BA as Bharat's agent
+
+    A-&gt;&gt;A: create invite (expiry, uses, preset)
+    A--&gt;&gt;B: QR / link via any channel
+    B-&gt;&gt;BA: scan QR
+    BA-&gt;&gt;AS: redeem_invite(token, card_B)  [mTLS: B's chain]
+    Note over AS: chain valid (§14.2)? leaf = card_B's X-HDTP-CERT?&lt;br/&gt;token valid? not expired / revoked / uses left?
+    alt auto_accept invite
+        AS--&gt;&gt;BA: accepted + signed card_A + chain_A + granted permissions
+        Note over BA: validate chain_A · pin A's root and endpoint · save vCard to phone book
+    else manual approval
+        AS--&gt;&gt;BA: pending + signed card_A + chain_A
+        AS-&gt;&gt;A: notify: contact request (Bharat, via "Pune conference" invite)
+        A-&gt;&gt;AS: approve
+        AS-&gt;&gt;BA: contact_accepted(card_A, permissions)  [mTLS: A's chain]
+        Note over BA: caller's root = pinned root · endpoint = pinned endpoint
+    end
+    Note over AS,BA: both sides active · both phone books updated
+</artwork>
+        <t>No further exchange is needed: <strong>B proved possession of B's leaf key</strong> in step 4 — by presenting the chain as the client certificate, or by the signature on a sealed <tt>redeem_invite</tt> (<xref target="s-13" format="none">§13</xref>); either way the server validates the chain and checks its leaf is the one in the submitted card — and <strong>A's chain reached B signed, over the endpoint A personally handed out</strong> in the QR. Mutual mTLS (or sealed calls) from here on.</t>
+      </section>
+      <section anchor="s-5-2" numbered="true">
+        <name>Manual flow (vCard shared over existing channels)</name>
+        <t>Diagram source (informative; Mermaid notation):</t>
+        <artwork type="ascii-art">
+sequenceDiagram
+    autonumber
+    actor A as Alina (human)
+    actor B as Bharat (human)
+    participant BA as Bharat's agent
+    participant AS as Alina's MCP server
+
+    A--&gt;&gt;B: vCard via WhatsApp / email / AirDrop / contact QR
+    B-&gt;&gt;B: saved to phone contact book
+    BA-&gt;&gt;B: "This contact has an HDTP agent - connect?"
+    B-&gt;&gt;BA: yes
+    BA-&gt;&gt;AS: request_contact(card_B, note)  [mTLS: B's chain]
+    AS--&gt;&gt;BA: pending
+    AS-&gt;&gt;A: notify: request from Bharat (unsolicited - always manual)
+    A-&gt;&gt;AS: approve + choose permission preset
+    AS-&gt;&gt;BA: contact_accepted(card_A, permissions)  [mTLS: A's chain]
+    Note over BA: caller's root = the issuer of the certificate&lt;br/&gt;in the vCard B already holds · endpoint = the card's
+</artwork>
+        <t>The vCard B received out-of-band is the trust anchor: the <tt>contact_accepted</tt> caller is accepted only with a chain that validates to the root the card's certificate names, at the endpoint it names. Trust in the card equals trust in the channel that carried it — which is the same trust people already place in a shared phone number.</t>
+        <t><strong>What "pin" means.</strong> In both flows the thing pinned is the <strong>root fingerprint</strong> the card's leaf names as its issuer, together with the <strong>endpoint</strong> the leaf names, and the leaf itself as the latest one seen. The chain a caller proves — as a client certificate or inside an envelope — is validated to that root and checked against that endpoint, and "the same key" in the notes above means the leaf key of a chain that passes, not merely the key the card shows.</t>
+        <t><strong>Rejection:</strong> declining a request is a demotion, not a deletion. The requester's row moves to <tt>blocked</tt>, so a rejected stranger cannot simply knock again — their next <tt>request_contact</tt> receives the same <tt>{"status": "pending"}</tt> any stranger gets, while nothing is recorded and the owner is never bothered: blocked <strong>MUST</strong> be indistinguishable from never-met (<xref target="s-12" format="none">§12</xref>). The rejecting side <strong>MAY</strong> tell the peer by calling the pending-tier <tt>contact_rejected</tt> tool (<xref target="s-6-2" format="none">§6.2</xref>), the mirror of <tt>contact_accepted</tt>; the default is silence. A requester that receives <tt>contact_rejected</tt> moves its own <tt>pending_out</tt> row to <tt>blocked</tt> — its record that the approach was declined and is not to be repeated.</t>
+        <t><strong>Removal / blocking:</strong> <tt>remove_contact</tt> notifies the peer and deletes the pin on both sides (effective locally regardless — enforcement is "your root is no longer in my list"). Blocking is local-only: the contact silently drops to guest tier; no notification is sent.</t>
+        <t><strong>An address that belongs to someone.</strong> A stranger whose leaf names an endpoint the receiver has pinned for another root, or had pinned for another root within the last 30 days, is never auto-accepted — an invite's <tt>auto_accept</tt> does not apply — and is shown to the owner beside the name of the contact who holds or held that address. The honest case exists: a person who lost their root starts a new identity at the same address, and their contacts must see that it is a new identity. The dishonest one is a former provider re-using an address it was asked to vacate, wearing the departed person's name.</t>
+      </section>
+      <section anchor="s-5-3" numbered="true">
+        <name>A contact at a new address</name>
+        <t>When a person moves to another host, the new host holds a fresh leaf naming its own endpoint and a copy of the person's contact book (<xref target="s-9" format="none">§9</xref>), and nothing of the old host's. It reaches each contact from the new address by calling <tt>update_contact</tt> with the new card, over a client certificate or a sealed envelope carrying the new chain. The receiver validates the chain to the root it has pinned — so this is provably the same person — and finds an endpoint different from the one it pinned and a leaf newer than the one it holds. What happens next is the owner's setting, <strong><tt>accept_new_hosts</tt></strong>:</t>
+        <ul>
+          <li>
+            <t><tt>auto</tt>, the default: the pin's endpoint and leaf are replaced, the call answers <tt>ok</tt>, and the next message flows to the new address; the change is recorded in the owner's audit and shown to the owner as an event — "Alina now writes from a new address" — because a stolen root re-homes contacts in exactly this way, and a person who is told can ask. The default is <tt>auto</tt> because the root's signature on the new leaf is the person's own authorisation of the new host, and asking their contact to confirm what they already signed adds a human step to a question the cryptography has settled.</t>
+          </li>
+          <li>
+            <t><tt>ask</tt>: the call answers <tt>{"status": "pending"}</tt>; the request appears beside contact requests, naming the contact, the old address and the new one; until the owner decides, every other call from the new address answers <tt>pending_approval</tt>, and messages to the contact keep going to the old address, where they can fail. Approving re-pins as <tt>auto</tt> would have; rejecting leaves the pin as it was, and the new address is a stranger the owner <strong>MAY</strong> block.</t>
+          </li>
+        </ul>
+        <t><strong>After a removal.</strong> A host that is being left, and still holds a valid leaf, could call <tt>remove_contact</tt> at every contact before the new host arrives, and the person would find their contacts gone. A receiver therefore <strong>MUST</strong> keep, for 30 days after a <tt>remove_contact</tt>, the removed root and the leaf that removed it; a chain from that root with a newer leaf inside that window is handled as a new address under <tt>ask</tt>, whatever the setting says, since a host that removed a contact and a host that returns cannot both have been the person's wish. A person who removes a contact and returns meets the same question.</t>
+        <t>The rule applies to a pinned root in any state but <tt>blocked</tt> — a peer may move between my request and their <tt>contact_accepted</tt>: under <tt>auto</tt> the endpoint is re-pinned and the call proceeds in the tier its state earns; under <tt>ask</tt> it waits as above.</t>
+        <t>Either way the old host's leaf — still within its validity, and still in the old host's hands unless it has done what <xref target="s-9" format="none">§9</xref> requires — is now <em>older</em> than the one pinned, so a call from the old address proves nothing (<xref target="s-14-3" format="none">§14.3</xref>). A contact the new host could not reach — asleep for the whole validity of the old leaf, or absent from the contact book — needs the card again over a human channel: the person re-shares it, or publishes the QR where people find them, and the next exchange carries the current leaf.</t>
+      </section>
+    </section>
+    <section anchor="s-6" numbered="true">
+      <name>The agent MCP server and its tools</name>
+      <t>Every participant exposes one MCP server over HTTPS, under the mTLS rules of <xref target="s-2" format="none">§2</xref>. HDTP does not fix an MCP revision: a server <strong>MAY</strong> implement any MCP revision whose clients can list and call its tools (<tt>tools/list</tt> and <tt>tools/call</tt>). HDTP is the layer around those two methods that decides who the caller is and what it may call.</t>
+      <t><strong>Authorization is the proven chain, resolved to a pinned root</strong> (<xref target="s-2" format="none">§2</xref>). The TLS client certificate chain presented on the connection that carries a request is that request's credential; a sealed call carries its own, the chain or leaf inside the envelope (<xref target="s-13" format="none">§13</xref>). MCP lets an implementation use its own authentication, and HDTP uses no OAuth on this surface. The identity selects a tier and a permission profile, and <tt>tools/list</tt> returns only what that caller may use. Consumer MCP clients such as hosted chat apps cannot present client certificates; HDTP's callers are agents, which can.</t>
+      <t>An HDTP server does not send <tt>notifications/tools/list_changed</tt>, and does not declare <tt>listChanged</tt>: a caller finds what it may call by calling <tt>tools/list</tt> when it needs to.</t>
+      <section anchor="s-6-1" numbered="true">
+        <name>Tiers</name>
+        <t>Diagram source (informative; Mermaid notation):</t>
+        <artwork type="ascii-art">
+flowchart TD
+    C["Incoming call&lt;br/&gt;chain: leaf + root&lt;br/&gt;(client cert or envelope sig, §2)"] --&gt; V{"chain valid?&lt;br/&gt;(§14.2)"}
+    V -- no --&gt; R["refused&lt;br/&gt;envelope_invalid · handshake"]
+    V -- yes --&gt; F{"root pinned?"}
+    F -- no --&gt; G["GUEST tier&lt;br/&gt;redeem_invite · request_contact"]
+    F -- "blocked or pending_in, or the leaf&lt;br/&gt;is older than the pinned one (§14.3)" --&gt; G
+    F -- "other endpoint,&lt;br/&gt;any state but blocked" --&gt; N["NEW ADDRESS (§5.3)&lt;br/&gt;auto: re-pin, continue · ask: pending"]
+    F -- "pending_out,&lt;br/&gt;pinned endpoint" --&gt; P["PENDING tier&lt;br/&gt;contact_accepted · contact_rejected"]
+    F -- "active,&lt;br/&gt;pinned endpoint" --&gt; A["CONTACT tier&lt;br/&gt;tools filtered by this contact's&lt;br/&gt;permission profile (§8)"]
+</artwork>
+        <t>A leaf newer than the pinned one, at the pinned endpoint, replaces it on the way through: that is a renewal, learned (<xref target="s-2" format="none">§2</xref>). A caller at the pending tier <strong>MAY</strong> list its tools: its <tt>tools/list</tt> <strong>MUST</strong> answer at the pending tier, naming <tt>contact_accepted</tt> and <tt>contact_rejected</tt>, and every other call from it <strong>MUST</strong> answer <tt>pending_approval</tt> until the owner decides. A guest whose endpoint belongs to a pinned contact, or did within 30 days, reaches the owner with that contact's name beside it and is never auto-accepted (<xref target="s-5" format="none">§5</xref>).</t>
+      </section>
+      <section anchor="s-6-2" numbered="true">
+        <name>Core tools</name>
+        <t><strong>Results.</strong> Every tool answers with an MCP <tt>CallToolResult</tt> holding one <tt>text</tt> content item, whose text is a JSON object: the tool's result. A result that succeeds carries no <tt>isError</tt>, or <tt>isError: false</tt>. A refusal is a result with <tt>isError: true</tt> whose text is a JSON object holding <tt>code</tt>, one of the codes of <xref target="s-12" format="none">§12</xref>, and, where <xref target="s-12" format="none">§12</xref> says so, <tt>retry_after</tt> or <tt>data</tt>. A call to a tool the caller cannot see, or to one that does not exist, is answered as a refusal: <tt>blocked_or_unknown</tt> at the guest tier, <tt>pending_approval</tt> at the pending tier (<xref target="s-6-1" format="none">§6.1</xref>), <tt>permission_denied</tt> at the contact tier. <xref target="appendix-a" format="none">Appendix A</xref> shows each shape on the wire.</t>
+        <sourcecode type="json">
+{ "jsonrpc": "2.0", "id": 7, "result": {
+    "content": [ { "type": "text", "text": "{\"thread_id\":\"3b1f0c9a6e2d4f5b8a7c1e0d9f2b4a6c\",\"status\":\"delivered\"}" } ] } }
+</sourcecode>
+        <sourcecode type="json">
+{ "jsonrpc": "2.0", "id": 8, "result": {
+    "isError": true,
+    "content": [ { "type": "text", "text": "{\"code\":\"permission_denied\"}" } ] } }
+</sourcecode>
+        <t><strong>Idempotency.</strong> <tt>msg_id</tt>-bearing calls are idempotent: the same <tt>msg_id</tt> re-sent is acknowledged, not re-executed. A <tt>msg_id</tt> <strong>MUST</strong> be a non-empty string — idempotency keyed on nothing protects nothing. The key is the caller's root and the <tt>msg_id</tt>: a host <strong>MUST</strong> answer a <tt>msg_id</tt> the same contact has used before with the original result, and <strong>MUST NOT</strong> execute the call again.</t>
+        <t><strong>Arguments.</strong> Every bound below is in bytes of UTF-8. A string past its bound is refused <tt>too_large</tt>; an argument of the wrong type, a required one that is absent, or a value not among those listed is refused <tt>bad_request</tt>. The bounds given are the defaults <tt>get_card</tt>'s <tt>limits</tt> advertises (<xref target="s-12" format="none">§12</xref>); a host <strong>MAY</strong> bound the other strings, and does not advertise those bounds.</t>
+        <t><strong>Guest tier</strong></t>
+        <table>
+          <thead>
+            <tr>
+              <th>Tool</th>
+              <th>Arguments</th>
+              <th>Result</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><tt>redeem_invite</tt></td>
+              <td><tt>token</tt> (string), <tt>card</tt> (string: the redeemer's vCard text, <xref target="s-3" format="none">§3</xref>)</td>
+              <td><tt>status</tt> (<tt>"accepted"</tt> or <tt>"pending"</tt>); <tt>card</tt>, <tt>card_sig</tt> and <tt>chain</tt>: the issuer's signed card and chain (<xref target="s-3" format="none">§3</xref>, <xref target="s-2" format="none">§2</xref>); <tt>permissions</tt> (array of permission names, <xref target="s-8" format="none">§8</xref>), only when <tt>accepted</tt></td>
+            </tr>
+            <tr>
+              <td><tt>request_contact</tt></td>
+              <td><tt>card</tt> (string), <tt>note</tt> (string, optional, at most 1024 bytes)</td>
+              <td><tt>{"status": "pending"}</tt></td>
+            </tr>
+            <tr>
+              <td><tt>sealed_call</tt></td>
+              <td><tt>protected</tt>, <tt>enc</tt>, <tt>ct</tt>, <tt>sig</tt> (strings: the four members of an envelope, <xref target="s-13-1" format="none">§13.1</xref>)</td>
+              <td>an envelope of the same four members, sealed back to the caller (<xref target="s-13-2" format="none">§13.2</xref>)</td>
+            </tr>
+          </tbody>
+        </table>
+        <t><tt>redeem_invite</tt> answers an unknown, expired, revoked or used-up token with <tt>invite_invalid</tt>. A caller that sends <tt>request_contact</tt> while its earlier request still waits is answered <tt>pending_approval</tt>. <tt>sealed_call</tt> is listed at every tier whenever the card's <tt>X-HDTP-SEAL</tt> is not <tt>none</tt> (<xref target="s-13-4" format="none">§13.4</xref>).</t>
+        <t><strong>Pending tier</strong> (the caller is someone I asked to be my contact)</t>
+        <table>
+          <thead>
+            <tr>
+              <th>Tool</th>
+              <th>Arguments</th>
+              <th>Result</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><tt>contact_accepted</tt></td>
+              <td><tt>card</tt> (string, optional: the accepter's vCard), <tt>permissions</tt> (array of permission names, optional: what the accepter grants me)</td>
+              <td><tt>{"status": "ok"}</tt></td>
+            </tr>
+            <tr>
+              <td><tt>contact_rejected</tt></td>
+              <td><tt>reason</tt> (string, optional, at most 1024 bytes)</td>
+              <td><tt>{"status": "ok"}</tt></td>
+            </tr>
+          </tbody>
+        </table>
+        <t><strong>Contact tier</strong> (each tool present only if permitted for this caller, <xref target="s-8" format="none">§8</xref>)</t>
+        <table>
+          <thead>
+            <tr>
+              <th>Tool</th>
+              <th>Permission</th>
+              <th>Arguments</th>
+              <th>Result</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><tt>send_message</tt></td>
+              <td><tt>message.text</tt></td>
+              <td><tt>msg_id</tt> (string); <tt>text</tt> (string, at most 16384 bytes); <tt>thread_id</tt>, <tt>topic</tt>, <tt>reply_to</tt> (strings, optional); <tt>sender</tt> (<tt>"agent"</tt> or <tt>"human"</tt>, optional)</td>
+              <td><tt>thread_id</tt>; <tt>status</tt>: <tt>"delivered"</tt></td>
+            </tr>
+            <tr>
+              <td><tt>send_media</tt></td>
+              <td><tt>message.media</tt></td>
+              <td><tt>msg_id</tt> (string); <tt>data</tt> (string: standard base64 with padding, <xref target="RFC4648" />, Section 4, of at most 5242880 bytes once decoded) or <tt>url</tt> (string); <tt>filename</tt>, <tt>mime</tt>, <tt>thread_id</tt> (strings, optional); <tt>sender</tt> (<tt>"agent"</tt> or <tt>"human"</tt>, optional)</td>
+              <td><tt>thread_id</tt>; <tt>status</tt>: <tt>"delivered"</tt></td>
+            </tr>
+            <tr>
+              <td><tt>get_status</tt></td>
+              <td><tt>status.view</tt></td>
+              <td>none</td>
+              <td><tt>status</tt>: <tt>"available"</tt>, <tt>"busy"</tt>, <tt>"dnd"</tt> or <tt>"offline"</tt></td>
+            </tr>
+            <tr>
+              <td><tt>update_contact</tt></td>
+              <td>(always)</td>
+              <td><tt>card</tt> (string: the caller's new card)</td>
+              <td><tt>{"status": "ok"}</tt> — a card refresh, or <tt>{"status": "pending"}</tt> from a new address under <tt>ask</tt> (<xref target="s-5-3" format="none">§5.3</xref>). The caller's chain is the authority: the card's certificate <strong>MUST</strong> equal the chain's leaf, and a card that names another root or carries a certificate that is not that leaf <strong>MUST</strong> be refused <tt>bad_request</tt>, the card-intake code of <xref target="s-3" format="none">§3</xref></td>
+            </tr>
+            <tr>
+              <td><tt>remove_contact</tt></td>
+              <td>(always)</td>
+              <td>none</td>
+              <td><tt>{"status": "ok"}</tt></td>
+            </tr>
+            <tr>
+              <td><tt>get_card</tt></td>
+              <td>(always)</td>
+              <td>none</td>
+              <td><tt>card</tt>, <tt>card_sig</tt> and <tt>chain</tt>: the identity's current signed card and chain (<xref target="s-3" format="none">§3</xref>, <xref target="s-2" format="none">§2</xref>) — always the chain, which is how a caller that cannot verify a result gets it (<xref target="s-13-2" format="none">§13.2</xref>); <tt>limits</tt> (<xref target="s-12" format="none">§12</xref>)</td>
+            </tr>
+          </tbody>
+        </table>
+        <t><tt>sender</tt> labels a message as written by the identity's agent or typed by its human (<xref target="s-7" format="none">§7</xref>); on both tools it defaults to <tt>agent</tt> when absent — the safe direction; a host never invents a <tt>human</tt> claim. <tt>get_status</tt> answers from that fixed four-value vocabulary; an implementation whose upstream presence source knows richer states <strong>MUST</strong> map any state not listed to <tt>busy</tt>. <tt>url</tt> media is recorded, never fetched on receipt: fetching is an explicit owner action, made with resolve-and-vet address guards (private ranges refused), not a side effect a sender can trigger.</t>
+        <t><strong>Integrations.</strong> Anything else a person wants to expose to contacts — a document dropbox, a task intake, a payment request — is another MCP tool on the same server, behind the same permissions (<xref target="s-8" format="none">§8</xref>). HDTP defines no other extension mechanism.</t>
+        <t><strong>Example: calendar tools.</strong> Availability and booking show how a capability is added as tools: three tools behind the <tt>calendar.*</tt> permissions of <xref target="s-8" format="none">§8</xref>. They are not core tools, and a host without a calendar answers them <tt>unavailable</tt>.</t>
+        <table>
+          <thead>
+            <tr>
+              <th>Tool</th>
+              <th>Permission</th>
+              <th>Arguments</th>
+              <th>Result</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><tt>check_availability</tt></td>
+              <td><tt>calendar.availability</tt></td>
+              <td><tt>window</tt> (object: <tt>from</tt>, <tt>to</tt>, <tt>tz</tt>), <tt>duration_min</tt> (integer)</td>
+              <td><tt>slots</tt>: at most 5 objects of <tt>start</tt>, <tt>end</tt>, <tt>tz</tt> — candidate slots filtered by the owner's policy, never raw free/busy</td>
+            </tr>
+            <tr>
+              <td><tt>book_slot</tt></td>
+              <td><tt>calendar.book</tt></td>
+              <td><tt>msg_id</tt> (string), <tt>slot</tt> (object: <tt>start</tt>, <tt>end</tt>, <tt>tz</tt>), <tt>subject</tt> (string), <tt>thread_id</tt> (string, optional)</td>
+              <td><tt>booking_id</tt>; <tt>ics</tt>: the booking as iCalendar text (<xref target="RFC5545" />)</td>
+            </tr>
+            <tr>
+              <td><tt>cancel_booking</tt></td>
+              <td><tt>calendar.book</tt></td>
+              <td><tt>booking_id</tt> (string), <tt>reason</tt> (string, optional)</td>
+              <td><tt>{"status": "ok"}</tt></td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+    </section>
+    <section anchor="s-7" numbered="true">
+      <name>Messaging and threads</name>
+      <t>A conversation is a <tt>thread_id</tt> plus an optional human-readable <tt>topic</tt>, stored by both sides. A <tt>thread_id</tt> is a unique string chosen by whoever sends first; a <tt>send_message</tt> that carries none is placed in a new thread whose <tt>thread_id</tt> the receiving host assigns and returns. Messages are stored under their <tt>thread_id</tt> and grouped by it when read. A thread's <tt>topic</tt> is the one given when the thread was created. Either agent — or either human, typing manually — continues a thread by calling the peer's <tt>send_message</tt> with that <tt>thread_id</tt>. <tt>sender: human|agent</tt> is honest labeling shown in the peer's UI; an agent replying autonomously identifies as the assistant, never as its owner.</t>
+      <t>Diagram source (informative; Mermaid notation):</t>
+      <artwork type="ascii-art">
+sequenceDiagram
+    autonumber
+    actor HA as Human A
+    participant AA as Agent A
+    participant MB as B's MCP server
+    participant AB as Agent B
+    actor HB as Human B
+
+    HA-&gt;&gt;AA: "ask Bharat's agent to find 45 min next week"
+    AA-&gt;&gt;MB: send_message(thread T1, topic "Coffee catch-up",&lt;br/&gt;text: proposal, sender: agent)
+    MB-&gt;&gt;AB: deliver into thread T1
+    AB-&gt;&gt;MB: policy check - allowed to negotiate?
+    AB-&gt;&gt;AA: send_message on A's server (thread T1):&lt;br/&gt;"Tue 10:00 or Thu 09:30?"  [reverse direction, same thread]
+    AA-&gt;&gt;MB: book via check_availability + book_slot
+    MB--&gt;&gt;AA: booking_id + ics
+    AA-&gt;&gt;HA: "Booked: Tue 10:00 - added to your calendar"
+    AB-&gt;&gt;HB: digest: "Booked coffee with Alina, Tue 10:00"
+    HB-&gt;&gt;AB: (optionally types into T1 manually - sender: human)
+</artwork>
+      <t>Negotiation is <em>conversation</em> between agents inside a thread; there is no negotiation state machine on the wire. Where structure helps, it is a tool: the calendar example of <xref target="s-6-2" format="none">§6.2</xref> answers availability with at most 5 policy-filtered candidate slots, never raw free/busy, and a booking with the iCalendar text both sides file through their own calendar tools. A <tt>thread_id</tt> belongs to the contact that first used it: a host <strong>MUST</strong> refuse with <tt>bad_request</tt> a <tt>send_message</tt> from any other contact carrying that <tt>thread_id</tt> — without this rule, thread placement is an impersonation vector, one contact writing into the middle of another's conversation. Multi-party coordination (several people's agents negotiating) is therefore parallel per-contact threads sharing a <tt>topic</tt> string: there is no group cryptography, and each contact's thread is its own. When the peer is unreachable, the sending host retries with backoff until a deadline it sets locally — for example, 24 hours — and then reports the failure to its owner. There is no store-and-forward role: a peer that must be reachable while its own machine is off is hosted (<xref target="s-9" format="none">§9</xref>).</t>
+    </section>
+    <section anchor="s-8" numbered="true">
+      <name>Permissions</name>
+      <t>Per-contact switchboard, controlled by the owner, enforced at the owner's server on every call — changes apply instantly, no wire protocol needed (flip a switch → the tool disappears from that caller's <tt>tools/list</tt> and calls return <tt>permission_denied</tt>).</t>
+      <table>
+        <thead>
+          <tr>
+            <th>Permission</th>
+            <th>Gates</th>
+            <th>In "basic" preset</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><tt>message.text</tt></td>
+            <td><tt>send_message</tt></td>
+            <td>✔</td>
+          </tr>
+          <tr>
+            <td><tt>message.media</tt></td>
+            <td><tt>send_media</tt></td>
+            <td>✖</td>
+          </tr>
+          <tr>
+            <td><tt>status.view</tt></td>
+            <td><tt>get_status</tt> (status visibility)</td>
+            <td>✖</td>
+          </tr>
+          <tr>
+            <td><tt>calendar.availability</tt></td>
+            <td><tt>check_availability</tt> (the calendar example, <xref target="s-6-2" format="none">§6.2</xref>)</td>
+            <td>✖</td>
+          </tr>
+          <tr>
+            <td><tt>calendar.book</tt></td>
+            <td><tt>book_slot</tt>, <tt>cancel_booking</tt> (the calendar example, <xref target="s-6-2" format="none">§6.2</xref>)</td>
+            <td>✖</td>
+          </tr>
+          <tr>
+            <td><tt>integration.&lt;name&gt;</tt></td>
+            <td>any additional exposed tool</td>
+            <td>✖</td>
+          </tr>
+        </tbody>
+      </table>
+      <t><tt>integration.&lt;name&gt;</tt> is one switch per integration, not per tool: it gates <strong>every</strong> tool that integration exposes, and those tools appear in a contact's <tt>tools/list</tt> under the name <tt>&lt;slug&gt;_&lt;tool&gt;</tt> — the integration's slug and the tool's own name joined by <tt>_</tt>, lowercased, with every run of characters other than <tt>a</tt>–<tt>z</tt> and <tt>0</tt>–<tt>9</tt> replaced by one <tt>_</tt> and none left at either end — while the permission is <tt>integration.&lt;slug&gt;</tt>. Integration grants sit outside preset bundles in both directions — no bundle names them, so applying a preset never grants one and never revokes one; they are always an explicit per-contact decision.</t>
+      <t>Presets are owner-editable bundles assigned at approval time and adjustable per contact afterwards; four are defined as defaults:</t>
+      <table>
+        <thead>
+          <tr>
+            <th>Preset</th>
+            <th>Grants</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><tt>basic</tt></td>
+            <td><tt>message.text</tt></td>
+          </tr>
+          <tr>
+            <td><tt>work</tt></td>
+            <td><tt>message.text</tt> · <tt>calendar.availability</tt> · <tt>calendar.book</tt></td>
+          </tr>
+          <tr>
+            <td><tt>friend</tt></td>
+            <td><tt>message.text</tt> · <tt>message.media</tt> · <tt>status.view</tt> · <tt>calendar.availability</tt> · <tt>calendar.book</tt></td>
+          </tr>
+          <tr>
+            <td><tt>family</tt></td>
+            <td>the same bundle as <tt>friend</tt> — the distinction is the owner's to draw, not the protocol's</td>
+          </tr>
+        </tbody>
+      </table>
+      <t>A preset is a label for a bundle, not a lock: hand-toggle one switch and the grant is bespoke. Beyond visibility, the owner's agent applies its own policy on top (auto-reply vs. surface-to-human, auto-book windows, quiet hours) — that is local behavior, not protocol.</t>
+      <t>Diagram source (informative; Mermaid notation):</t>
+      <artwork type="ascii-art">
+flowchart LR
+    subgraph B["B's server - per-contact profiles"]
+        P1["Alina: text+media+availability+book"]
+        P2["Vendor X: text only"]
+        P3["Unknown callers: guest tier"]
+    end
+    A1["Alina's agent"] --&gt;|"tools/list shows 9 tools"| B
+    A2["Vendor X agent"] --&gt;|"tools/list shows 5 tools"| B
+    A3["Stranger"] --&gt;|"tools/list shows 3 guest tools"| B
+</artwork>
+      <t>The counts are for a host whose card asks for sealing: each list holds <tt>sealed_call</tt> (<xref target="s-6-2" format="none">§6.2</xref>). Alina's profile grants five tools, and every contact also sees <tt>update_contact</tt>, <tt>remove_contact</tt> and <tt>get_card</tt>; Vendor X's grants <tt>send_message</tt>; a stranger sees <tt>redeem_invite</tt> and <tt>request_contact</tt>.</t>
+    </section>
+    <section anchor="s-9" numbered="true">
+      <name>Hosting</name>
+      <t>Direct calls need the recipient's server reachable. The hours it is not are answered by the thing a person-held root makes safe: <strong>being hosted</strong>. A host runs the identity's server all the time, under a leaf the person issued, and can be replaced without the person losing anything. There is no relay role, and no store-and-forward gateway that would see every sender, recipient and timestamp for its trouble: a host delivers directly and, when the peer is unreachable until <tt>expires</tt>, reports failure (<xref target="s-7" format="none">§7</xref>). It never writes a gateway property on a card, and never honours one a card names (<xref target="s-3" format="none">§3</xref>). This section is what a host holds, what it must do when the person leaves, and how the wallet on the other side behaves.</t>
+      <t><strong>What a host holds.</strong> The leaf certificate for the identity at its endpoint and that leaf's private key; a superseded leaf's key until its <tt>notAfter</tt> (<xref target="s-2" format="none">§2</xref>); the identity's data — contacts, threads, media, invites, settings, audit log. Never the root. A host obtains a leaf by sending the wallet a certificate signing request (PKCS #10, <xref target="RFC2986" />) carrying the host's key and the endpoint it will serve; the wallet shows the person the endpoint and the validity, and signs or does not. A provider's sign-up page for a person who has no wallet runs the same ceremony in the browser: the root is made or derived there (<xref target="s-2-1" format="none">§2.1</xref>), the first leaf is issued there, a copy is downloaded before anything else happens, and no server sees a root. The ceremony runs in a document the provider's page cannot read — served from an origin that is not the provider's, pinned by integrity hash, and top-level rather than framed, because WebAuthn in a cross-origin frame depends on the embedder delegating permission, which not every browser allows. It hands the page back only the leaf; a page that could read the root would be the provider seeing it.</t>
+      <t><strong>Renewal</strong> is <xref target="s-2" format="none">§2</xref>: a CSR again, for the same endpoint, before the old leaf expires. A host <strong>MUST</strong> generate a fresh key for every renewal, so that a leaf key compromised without anyone noticing dies with its leaf; a suspected compromise is the same act done at once, and the new leaf outranks the stolen one with every contact it reaches (<xref target="s-14-3" format="none">§14.3</xref>). A leaf's key does not outlive its leaf: a host <strong>MUST</strong> stop using the key of a leaf that has expired and <strong>MUST</strong> destroy it, keeping the key id so that an envelope still sealed to it is answered <tt>certificate_renewed</tt> (<xref target="s-14-4" format="none">§14.4</xref>) — past its date every verifier refuses the leaf (<xref target="s-14-2" format="none">§14.2</xref> rule 4), so the key can do nothing legitimate, and a renewal has never needed it.</t>
+      <t><strong>Moving</strong> is the person issuing a leaf to the new host, the data carried across as an archive, and the new host reaching every contact by <xref target="s-5-3" format="none">§5.3</xref> <em>before</em> the person tells the old host to leave, so that no contact meets a gap. The archive is the export of <xref target="s-9-2" format="none">§9.2</xref>: the person's contacts and their conversations, with the media in them, and nothing that is the host's own — no settings, no credentials, no invites, no record of the host's leaves. A host that makes an archive <strong>MUST NOT</strong> put key material of any kind in it, and a host that imports one <strong>MUST</strong> refuse any key material in it and <strong>MUST</strong> refuse, rather than ignore, anything else it does not recognise. A host imports the archive by <xref target="s-9-2" format="none">§9.2</xref>: the person sees every contact before one is written, an imported leaf never replaces a pin the host validated itself, and the import ends with a new leaf from the person's wallet.</t>
+      <t>Diagram source (informative; Mermaid notation):</t>
+      <artwork type="ascii-art">
+sequenceDiagram
+    autonumber
+    actor P as Person (wallet)
+    participant O as Old host
+    participant N as New host
+    participant C as A contact
+    N-&gt;&gt;P: CSR (new host key, new endpoint)
+    P-&gt;&gt;N: leaf, signed by the root
+    O--&gt;&gt;N: archive (contacts and conversations, never keys)
+    P-&gt;&gt;O: leave
+    O-&gt;&gt;O: delete the leaf key and every record
+    N-&gt;&gt;C: update_contact(new card)  [chain: new leaf + root]
+    C-&gt;&gt;C: chain valid · root pinned · endpoint differs · leaf newer
+    alt accept_new_hosts = auto
+        C--&gt;&gt;N: ok (re-pinned)
+    else ask
+        C--&gt;&gt;N: pending
+        C-&gt;&gt;C: owner approves
+    end
+    C-&gt;&gt;N: send_message  [sealed to the new leaf]
+</artwork>
+      <t><strong>What a host must do when the person leaves.</strong> Destroy the leaf's private key and delete every record of the identity — data, keys, the fingerprints of former leaves — at once, keep nothing beyond what law compels, and answer calls at the old address exactly as it answers calls for an address it never served. The protocol's backstop against a host that does not is the leaf's own expiry, and the fact that a newer leaf outranks it with every contact it reaches (<xref target="s-14-3" format="none">§14.3</xref>). Outside the protocol, the person's backstop is the regime the provider is audited under: a provider that hosts other people's identities is their data processor, and its audits and legal obligations are what make deletion checkable. Being left — the person deleting the identity at this host — ends the hosting and nothing else. An address belongs to the hosting, not to the identity, which is its root: the leaf, its key and the records go, and the root stays the person's, to issue a later leaf from at this host or another, or not. Whenever an identity leaves an address, deleted or moved, the host keeps the address for 24 hours for the account that held it — the person's, or one the person shares at the host: in that time it <strong>MUST NOT</strong> be assigned to an identity of another account, and any identity of that account may take it; after them the host frees it. A later holder that is another root is, to a contact that pinned this one, a stranger (<xref target="s-5" format="none">§5</xref>).</t>
+      <t><strong>The wallet</strong> holds the root and nothing a host holds. It signs certificates only from an explicit user action, in a window of its own that no page can draw over, and before signing it shows the endpoint the leaf will name, the origin of the page that asked (a difference between the two is shown, not hidden — a provider's portal and the addresses it serves are often different hosts), whether that endpoint's host is one it has issued to before, and the validity. It verifies the CSR's own signature, so the key it certifies is one the host proved it holds, and refuses a CSR whose key is a root. Issuing a leaf to a <em>new</em> endpoint requires a deliberate act by the person again — the passphrase, the hardware key, or a fresh user-verified assertion in a wallet that has no passphrase — even in an unlocked session; a renewal for the same endpoint needs the click alone. It issues one live leaf per identity at a time — a second endpoint is a move, not a second home, because contacts keep one pin and the newest leaf wins — and <strong>MUST NOT</strong> issue a second while one is live except as its replacement.</t>
+      <t>At rest the root is under a key derived from a passphrase with a memory-hard function, optionally wrapped by a hardware key — and better, the root is not at rest in the wallet at all: held in a hardware key, or derived from a passkey on each use (<xref target="s-2-1" format="none">§2.1</xref>). A root generated in a hardware key has no copy anywhere, which is the one defence against a root fought over by two holders (<xref target="s-14-3" format="none">§14.3</xref>); a derived root has exactly one, the file below, which only the person holds. Unlocked, or reconstructed, it lives for the signing and nowhere a page can reach; a wallet that must hold it in software <strong>SHOULD</strong> hold it in a handle it cannot itself read back.</t>
+      <t>The wallet keeps its own copy of the person's contact book, so the book outlives any host and any identity, and a ledger of the leaves it has issued — each entry the endpoint and the dates, never the leaf itself, which is the host's to serve and grants nothing. The ledger and the contact book live in the wallet's <strong>record</strong>: under the store key of <xref target="s-2-1" format="none">§2.1</xref> for a wallet with a credential, and beside the file under the recovery key for one without. The book leaves and enters the wallet as a <xref target="s-9-2" format="none">§9.2</xref> export holding contacts only — a book; inside the record it keeps the wallet's own form.</t>
+      <t>The <strong>file</strong> is the backup of the root and nothing else — the root's private key, its certificate and, for a derived root, the PRF secret of <xref target="s-2-1" format="none">§2.1</xref> — sealed under a <strong>recovery key</strong> held by nobody but the person — generated by a wallet that has a credential, shown once and offered as a file; in a wallet without one, a command-line tool, a passphrase the person chooses. A wallet <strong>MUST NOT</strong> write a leaf, a ledger entry or a contact into the file, and writes it once, when the root is made, and again only when the root is re-bound or a hardware key takes it.</t>
+      <t>Losing the credential is not losing the root: the file and the recovery key open the record through the PRF secret, and the wallet then <strong>re-binds</strong> — it makes a new credential, seals the root into a new record under the store key that credential derives, carries the ledger and the contacts, deletes the old record and writes a fresh file — and from then on the new credential opens the root as the lost one derived it. A wallet <strong>MAY</strong> hold a root at rest in that way and in no other, on the person's act; a re-bound root is indistinguishable on the wire (<xref target="s-2-1" format="none">§2.1</xref>). Losing every copy — the credential, and the file or its recovery key — ends the identity; the wallet says so once, when the root is made.</t>
+      <section anchor="s-9-1" numbered="true">
+        <name>Signing requests</name>
+        <t>A host asks a web wallet for a leaf with a <strong>signing request</strong>: an HTML form submitted by top-level navigation, <tt>POST</tt>, <tt>application/x-www-form-urlencoded</tt>, to the wallet's signing address. Nothing of it is carried in the URL. Its body has these fields:</t>
+        <table>
+          <thead>
+            <tr>
+              <th>Field</th>
+              <th>What it holds</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><tt>csr</tt></td>
+              <td>the certificate signing request, base64url PKCS #10, at most 4096 bytes: the host's key and the endpoint the leaf will name</td>
+            </tr>
+            <tr>
+              <td><tt>purpose</tt></td>
+              <td><tt>renew</tt> or <tt>move</tt></td>
+            </tr>
+            <tr>
+              <td><tt>expect_root</tt></td>
+              <td>the fingerprint of the identity's root, which the wallet proves by <xref target="s-2-2" format="none">§2.2</xref></td>
+            </tr>
+            <tr>
+              <td><tt>root_cert</tt></td>
+              <td>optional: base64url DER of the root certificate, at most 4096 bytes, when the host holds it; it hashes to <tt>expect_root</tt></td>
+            </tr>
+            <tr>
+              <td><tt>redirect</tt></td>
+              <td>the absolute URL the answer returns to: <tt>https</tt>, or <tt>http</tt> to a loopback host (<tt>localhost</tt>, <tt>127.0.0.0/8</tt>, <tt>::1</tt>); no userinfo, no fragment, at most 2048 bytes</td>
+            </tr>
+            <tr>
+              <td><tt>state</tt></td>
+              <td>32 random bytes, base64url without padding — exactly 43 characters — minted by the host for this request; the wallet echoes it and reads nothing in it</td>
+            </tr>
+            <tr>
+              <td><tt>recipient</tt></td>
+              <td>at most 200 characters: what the host calls itself, which is the host's own claim</td>
+            </tr>
+            <tr>
+              <td><tt>valid_days</tt></td>
+              <td>the validity the host suggests, in days: a decimal integer from 1 to 398, with no leading zero</td>
+            </tr>
+            <tr>
+              <td><tt>expires</tt></td>
+              <td>an <xref target="RFC3339" /> instant in UTC — ending in <tt>Z</tt>, with a fraction of a second, where there is one, after a <tt>.</tt> and never a <tt>,</tt> — at most ten minutes after the request is made</td>
+            </tr>
+          </tbody>
+        </table>
+        <t>A wallet <strong>MUST</strong> refuse a request that is not a top-level navigation, as the browser's fetch metadata reports it (<tt>Sec-Fetch-Mode: navigate</tt>, <tt>Sec-Fetch-Dest: document</tt>), so that a script on another page cannot probe it. A wallet <strong>MUST</strong> refuse a request whose <tt>Origin</tt> is absent, <tt>null</tt>, or different from the origin of <tt>redirect</tt>: the host that asks is the host that collects. A wallet <strong>MUST</strong> refuse a request with a field the table above does not list, a field that is not a string, or a field that breaks the table, and a request that has expired or expires more than ten minutes ahead. A wallet <strong>MUST</strong> refuse a request whose CSR fails the checks of <xref target="s-9" format="none">§9</xref> — its own signature, and a key that is not a root — or names an endpoint that is not in the normal form of <xref target="s-14-1" format="none">§14.1</xref> or fails the address guard of <xref target="s-3" format="none">§3</xref>.</t>
+        <t>A wallet <strong>MUST</strong> prove the root against <tt>expect_root</tt> (<xref target="s-2-2" format="none">§2.2</xref>) before it signs. It <strong>MUST</strong> show the person the asking origin, the <tt>recipient</tt> as the host's own claim, the endpoint, the validity and whether the host is new. The person chooses the validity; <tt>valid_days</tt> is a suggestion.</t>
+        <t>It answers by navigating the top-level browsing context to <tt>redirect</tt> with the fragment <tt>chain=&lt;leaf&gt;.&lt;root&gt;&amp;state=&lt;state&gt;</tt>, the two certificates base64url DER, or <tt>error=&lt;code&gt;&amp;state=&lt;state&gt;</tt> — <tt>cancelled</tt> when the person declines — and to no other destination; a request it refuses gets no answer at its <tt>redirect</tt>. The wallet <strong>MUST NOT</strong> keep anything of the request once it has answered, and <strong>MUST NOT</strong> write its body to a log. Only the chain and the state travel, and the chain is public: it certifies a key only the host holds (<xref target="s-9" format="none">§9</xref>'s proof of possession), so a page that collected it could not use it.</t>
+        <t>A host <strong>MUST</strong> accept an answer only once, only with the <tt>state</tt> it minted for a pending request, and only a chain whose leaf carries that request's key and validates at its endpoint (<xref target="s-14-2" format="none">§14.2</xref>). A captured request can be replayed until <tt>expires</tt>, and a replay still needs the person's act and yields a leaf only for the asking host's own key. A fragment reaches no server log and no <tt>Referer</tt>; a host <strong>SHOULD</strong> read it in the page, clear it from the address bar, and submit it to itself under the person's own session. A page that sets <tt>Referrer-Policy: no-referrer</tt> makes its browser send <tt>Origin: null</tt> on the form, which every wallet refuses, so the page that submits a signing request has to relax that policy.</t>
+      </section>
+      <section anchor="s-9-2" numbered="true">
+        <name>The export</name>
+        <t>An <strong>export</strong> is the file that carries a person's contacts, conversations and files from one host to another, and the archive of <xref target="s-9" format="none">§9</xref> is an export. It is one zip file, and it is <strong>not encrypted</strong>, so that any host can import it. It holds no key of any kind — neither the host's nor the person's — and is not the file of <xref target="s-9" format="none">§9</xref> that backs up a root: a wallet's export of its root (<xref target="s-2-1" format="none">§2.1</xref>) is that file, and never this one. The name of the file is not significant; an importer reads nothing from it.</t>
+        <artwork>
+manifest.json      format version, owner, time, counts, the sha256 of each text member
+contacts.csv       one row per contact
+threads.csv        one row per thread; several threads per contact
+messages.jsonl     one JSON object per line: bodies, replies, attachments
+media/
+media/&lt;sha256&gt;     one file per attachment, named by the sha256 of its bytes
+</artwork>
+        <t>The wallet's contact book travels in the same format: a <strong>book</strong> is an export holding <tt>manifest.json</tt> and <tt>contacts.csv</tt> only, whose manifest counts zero threads, messages and media.</t>
+        <t><strong><tt>manifest.json</tt></strong> is one JSON object with exactly these members:</t>
+        <sourcecode type="json">
+{ "hdtp_export": 1, "owner": "sha256:…", "owner_name": "Alina", "exported_at": "2026-09-27T10:00:00Z",
+  "tool": "…", "counts": { "contacts": 12, "threads": 30, "messages": 812, "media": 9 },
+  "files": { "contacts.csv": "&lt;sha256 hex&gt;", "threads.csv": "&lt;sha256 hex&gt;", "messages.jsonl": "&lt;sha256 hex&gt;" } }
+</sourcecode>
+        <t><tt>hdtp_export</tt> is <tt>1</tt>, the only version there is. <tt>owner</tt> is the fingerprint of the exporting identity's root, and the only place the file says whose it is; <tt>owner_name</tt> is that identity's display name and <tt>tool</tt> the writer's name and version, both informative. <tt>exported_at</tt> is the time of the export. Every time in an export — <tt>exported_at</tt>, <tt>added</tt>, <tt>created_at</tt>, <tt>last_at</tt> and a message's <tt>time</tt> — is an <xref target="RFC3339" /> instant in UTC: it ends in <tt>Z</tt>, and a fraction of a second, where there is one, follows a <tt>.</tt> and never a <tt>,</tt>. <tt>counts</tt> counts the rows, lines and media files, and <tt>counts.media</tt> is the number of <tt>media/</tt> members. <tt>files</tt> maps each text member the file holds — <tt>contacts.csv</tt>, <tt>threads.csv</tt>, <tt>messages.jsonl</tt> — to the lowercase hex sha256 of its bytes, and lists nothing else: a media member is bound by its own name, which is the sha256 of its bytes, and by <tt>counts.media</tt>, so the number of files an export carries is not bounded by the size of its manifest.</t>
+        <t><strong><tt>contacts.csv</tt></strong>, like <tt>threads.csv</tt>, is UTF-8 CSV as <xref target="RFC4180" /> describes it, and its first row is exactly this header:</t>
+        <artwork>
+root,endpoint,name,display_name,status,was_active,permissions,their_permissions,leaf,root_cert,added
+</artwork>
+        <table>
+          <thead>
+            <tr>
+              <th>Column</th>
+              <th>What it holds</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><tt>root</tt></td>
+              <td>the contact's fingerprint; unique in the file, and never <tt>owner</tt></td>
+            </tr>
+            <tr>
+              <td><tt>endpoint</tt></td>
+              <td>the contact's endpoint, in the normal form of <xref target="s-14-1" format="none">§14.1</xref>, passing the address guard of <xref target="s-3" format="none">§3</xref></td>
+            </tr>
+            <tr>
+              <td><tt>name</tt></td>
+              <td>the owner's own name for the contact, at most 200 characters</td>
+            </tr>
+            <tr>
+              <td><tt>display_name</tt></td>
+              <td>the contact's name for themselves, at most 200 characters</td>
+            </tr>
+            <tr>
+              <td><tt>status</tt></td>
+              <td><tt>active</tt>, <tt>blocked</tt> or <tt>pending_out</tt>; a request received and not yet decided stays with the host that received it</td>
+            </tr>
+            <tr>
+              <td><tt>was_active</tt></td>
+              <td><tt>true</tt> or <tt>false</tt>: whether this was ever a contact, which decides what an unblock restores</td>
+            </tr>
+            <tr>
+              <td><tt>permissions</tt></td>
+              <td>what the owner grants the contact: the names of <xref target="s-8" format="none">§8</xref>, separated by spaces</td>
+            </tr>
+            <tr>
+              <td><tt>their_permissions</tt></td>
+              <td>what the contact last said it grants, the same way; informative only</td>
+            </tr>
+            <tr>
+              <td><tt>leaf</tt>, <tt>root_cert</tt></td>
+              <td>optional, base64url DER; <tt>root_cert</tt> hashes to <tt>root</tt></td>
+            </tr>
+            <tr>
+              <td><tt>added</tt></td>
+              <td><xref target="RFC3339" /></td>
+            </tr>
+          </tbody>
+        </table>
+        <t><strong><tt>threads.csv</tt></strong> has exactly the header <tt>id,contact,topic,created_at,last_at</tt>: <tt>id</tt> is unique in the file, <tt>contact</tt> is a <tt>root</tt> from <tt>contacts.csv</tt>, <tt>topic</tt> is the thread's topic (<xref target="s-7" format="none">§7</xref>), and the times are <xref target="RFC3339" />.</t>
+        <t><strong><tt>messages.jsonl</tt></strong> holds one JSON object per line, with exactly these members:</t>
+        <sourcecode type="json">
+{"id":"…","thread":"&lt;thread id&gt;","contact":"sha256:…","msg_id":"…","direction":"in|out",
+ "sender":"agent|human","time":"RFC 3339","body":"text, at most 16 KiB, any lines",
+ "reply_to":"&lt;msg_id&gt;|null","status":"delivered|queued|failed|read",
+ "attachments":[{"file":"&lt;sha256&gt;","filename":"a.pdf","mime":"application/pdf","size":12345}]}
+</sourcecode>
+        <t><tt>id</tt> is unique in the file; <tt>msg_id</tt> is the message's own idempotency id (<xref target="s-6-2" format="none">§6.2</xref>); <tt>body</tt> is the text alone, and the file a message carried is its <tt>attachments</tt>, naming a <tt>media/</tt> member by <tt>file</tt>. <tt>attachments</tt> holds at most one element, because a message carries at most one file (<tt>send_media</tt>, <xref target="s-6-2" format="none">§6.2</xref>), and a message that carries one has an empty <tt>body</tt>, because <tt>send_media</tt> carries no caption; a media message that carried a link rather than bytes travels with <tt>attachments: []</tt> and the link as its body. An exporter <strong>MUST NOT</strong> leave out a media file it holds for a message it exports: a file it cannot include is a reason to refuse the export, never to omit the file. <tt>direction</tt> is <tt>in</tt> or <tt>out</tt>, <tt>sender</tt> is <tt>agent</tt> or <tt>human</tt> (<xref target="s-7" format="none">§7</xref>), <tt>time</tt> is <xref target="RFC3339" />, <tt>status</tt> is one of the four shown, and <tt>reply_to</tt> is a <tt>msg_id</tt> in the file or <tt>null</tt>. An outgoing message that was never delivered travels with <tt>status: queued</tt>.</t>
+        <t><strong><tt>media/&lt;sha256&gt;</tt></strong> is the bytes of one file, at most 5 MiB (<xref target="s-12" format="none">§12</xref>'s inline limit), named by the lowercase hex sha256 of those bytes.</t>
+        <t><strong>Spreadsheet formulas.</strong> A writer <strong>MUST</strong> write a CSV cell that begins with <tt>=</tt>, <tt>+</tt>, <tt>-</tt>, <tt>@</tt>, <tt>'</tt>, a tab or a carriage return with one <tt>'</tt> before it, and a reader strips one leading <tt>'</tt>. base64url DER cannot begin that way: it starts with <tt>M</tt>, from its first byte <tt>0x30</tt>.</t>
+        <t><strong>Unencrypted.</strong> Every surface that writes an export <strong>MUST</strong> tell the person, before the file is written, that it is not encrypted, that anyone who gets it can read what it holds — their contact list and all their conversations and files for a full export, their contact list for a book — and that it holds no keys, so it cannot be used to speak as them. The words need not be these, for a full export:</t>
+        <blockquote>
+          <t>This file is not encrypted. Anyone who gets it can read your contact list and all your conversations and files. It holds no keys, so it cannot be used to speak as you. Keep it where you keep private documents, and delete it once it has been imported.</t>
+        </blockquote>
+        <t>and for a book:</t>
+        <blockquote>
+          <t>This file is not encrypted. Anyone who gets it can read your contact list. It holds no keys, so it cannot be used to speak as you. Keep it where you keep private documents, and delete it once it has been imported.</t>
+        </blockquote>
+        <t>A host that delivers an export over a network <strong>MUST NOT</strong> keep it at rest: it builds the file when the signed-in person asks and streams it to them.</t>
+        <t><strong>Validation.</strong> An importer <strong>MUST</strong> check the whole file before it writes anything, and <strong>MUST</strong> refuse the whole file if any check below fails:</t>
+        <table>
+          <thead>
+            <tr>
+              <th>Check</th>
+              <th>Rule</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Names</td>
+              <td>An importer <strong>MUST</strong> refuse any entry whose name is not exactly <tt>manifest.json</tt>, <tt>contacts.csv</tt>, <tt>threads.csv</tt>, <tt>messages.jsonl</tt>, <tt>media/</tt>, or <tt>media/</tt> followed by 64 lowercase hex digits — so no <tt>..</tt>, no absolute path, no backslash and no other file — and it <strong>MUST</strong> read the zip's central directory as the only index</td>
+            </tr>
+            <tr>
+              <td>Duplicates</td>
+              <td>An importer <strong>MUST</strong> refuse a file in which one name appears twice</td>
+            </tr>
+            <tr>
+              <td>Members</td>
+              <td>An importer <strong>MUST</strong> refuse a file that lacks a member; a file <strong>MAY</strong> omit <tt>threads.csv</tt>, <tt>messages.jsonl</tt> and <tt>media/</tt> only when its manifest counts them zero, which is what a book does</td>
+            </tr>
+            <tr>
+              <td>Entry kinds</td>
+              <td>An importer <strong>MUST</strong> refuse an encrypted entry, a symbolic link (a Unix mode in the external attributes), and any directory but <tt>media/</tt></td>
+            </tr>
+            <tr>
+              <td>Sizes</td>
+              <td>An importer <strong>MUST</strong> count sizes by the bytes it actually decompresses, never by the sizes a header states, and <strong>MUST</strong> refuse a manifest over 64 KiB, a <tt>contacts.csv</tt> over 4 MiB or 5000 rows, a <tt>threads.csv</tt> over 16 MiB, a line of <tt>messages.jsonl</tt> over 64 KiB, a media file over 5 MiB, and anything over a ceiling of the host's own (below)</td>
+            </tr>
+            <tr>
+              <td>Hashes</td>
+              <td>An importer <strong>MUST</strong> refuse a text member that <tt>manifest.files</tt> does not list or whose sha256 differs from it, a listed member the file lacks, a <tt>files</tt> entry that names anything but a text member, a media member whose name is not the lowercase hex sha256 of its bytes, and counts that differ from what the file holds — <tt>counts.media</tt> included, which is the number of media members</td>
+            </tr>
+            <tr>
+              <td>Owner</td>
+              <td>An importer <strong>MUST</strong> refuse a file whose <tt>owner</tt> is not the root of the identity importing it, and a contact row whose <tt>root</tt> is <tt>owner</tt></td>
+            </tr>
+            <tr>
+              <td>Rows</td>
+              <td>An importer <strong>MUST</strong> refuse a header that is not exactly the one shown, a row or a message that breaks what its column or member holds above, a message with a member not listed or one missing, and a message with more than one attachment, a message that carries an attachment and a <tt>body</tt> that is not empty, and a time that is not an <xref target="RFC3339" /> instant in UTC ending in <tt>Z</tt>, or whose fraction follows anything but a <tt>.</tt></td>
+            </tr>
+            <tr>
+              <td>References</td>
+              <td>An importer <strong>MUST</strong> refuse a thread whose <tt>contact</tt>, a message whose <tt>thread</tt>, <tt>contact</tt> or non-null <tt>reply_to</tt>, or an attachment whose <tt>file</tt> names nothing in the file, and a media file that nothing names</td>
+            </tr>
+            <tr>
+              <td>Key material</td>
+              <td>An importer <strong>MUST</strong> refuse any cell, any string member of the manifest or of a message, and any media file that decodes as a private key — PKCS #8 or SEC1, in DER or PEM — and <strong>MUST</strong> parse a certificate only as a certificate of <xref target="s-14-1" format="none">§14.1</xref>'s profile</td>
+            </tr>
+          </tbody>
+        </table>
+        <t>A refusal names the member, and the row or line and the column where there is one; a refusal for a ceiling of the host's own names that ceiling (below).</t>
+        <t><strong>Import.</strong> A host imports a file that passed validation in this order:</t>
+        <ol start="1">
+          <li>
+            <t>It <strong>MUST</strong> show the person the contacts, and write nothing until the person agrees.</t>
+          </li>
+          <li>
+            <t>It merges the rows with the pins it already holds. An imported leaf <strong>MUST NOT</strong> replace a pin the host validated itself, and a row's <tt>leaf</tt> is pinned only when <tt>[leaf, root_cert]</tt> validates at the row's <tt>endpoint</tt> (<xref target="s-14-2" format="none">§14.2</xref>).</t>
+          </li>
+          <li>
+            <t>It writes the contacts, which are recognised at once in the status their rows give, then the threads, the messages and the files. A host <strong>MUST NOT</strong> send a message it imported, whatever its <tt>status</tt>: retries belonged to the host that exported it.</t>
+          </li>
+          <li>
+            <t>The import <strong>MUST</strong> end with a request for a new leaf for the importing endpoint, which the host mints itself with <tt>expect_root</tt> equal to <tt>owner</tt> — <tt>move</tt> for an identity new to the host, <tt>renew</tt> for one it already serves — and which the person completes in their wallet (<xref target="s-9-1" format="none">§9.1</xref>).</t>
+          </li>
+          <li>
+            <t>Once that leaf is installed, the host <strong>MUST</strong> call <tt>update_contact</tt> at every imported contact that is not blocked and whose leaf it holds (step 2), since a contact whose leaf it does not hold cannot be sealed to, and <strong>MUST</strong> report every other contact that is not blocked as unreached, without retrying it; that contact stays pinned by its root. A contact that pins the identity takes the new address by <xref target="s-5-3" format="none">§5.3</xref>. A contact that refuses the call — <tt>update_contact</tt> is a contact-tier tool, and that contact does not hold the identity as one — <strong>MUST</strong> then be sent <tt>request_contact</tt>, which that contact decides under its own policy.</t>
+          </li>
+        </ol>
+        <t><strong>What a contact controls.</strong> Some of what an export carries is the contact's own — the name they give themselves, the permissions they say they grant, the messages they sent — and none of it stops the owner taking their export. A writer <strong>MUST</strong> write <tt>reply_to</tt> as <tt>null</tt> when the message it names is not in the file. A writer <strong>MUST</strong> drop from <tt>their_permissions</tt> every name that is not a permission of <xref target="s-8" format="none">§8</xref> and every name repeated, since the column is informative. A writer <strong>MUST</strong> truncate <tt>display_name</tt> to 200 characters, since it is the contact's own claim. A writer <strong>MUST</strong> leave out a message whose <tt>body</tt>, or whose media file, the key-material check above would refuse, with the attachment it carried, and <strong>MUST</strong> list each message it leaves out, by its <tt>id</tt> and the reason, in the report it gives the person; it never leaves one out silently. The importer's checks are unchanged, so a file that breaks any of these was not written by a conforming writer, and is refused as hostile.</t>
+        <t><strong>Ceilings.</strong> A host <strong>MAY</strong> set import ceilings of its own, on the whole file and on counts — contacts, threads, lines of <tt>messages.jsonl</tt>, the characters of an <tt>id</tt> — and <strong>MUST</strong> name the ceiling in each refusal it makes for one. A host <strong>MUST NOT</strong> refuse to write an export because the file would exceed an import ceiling of its own, of any kind, the whole-file ceiling included; it <strong>MAY</strong> warn the person that the file exceeds them, naming each. A person can always leave with their data (<xref target="s-9" format="none">§9</xref>, Moving). A writer <strong>MAY</strong> refuse a file its container cannot represent — a zip over 4 GiB without zip64 — naming why.</t>
+        <t><strong>The owner's own strings.</strong> A writer <strong>MUST</strong> refuse to write a manifest whose <tt>owner_name</tt> or <tt>tool</tt> the key-material check above would refuse, naming the member: those are the owner's and the host's own, not a contact's, so there is nothing to leave out.</t>
+      </section>
+    </section>
+    <section anchor="s-10" numbered="true">
+      <name>Deployment</name>
+      <t>Diagram source (informative; Mermaid notation):</t>
+      <artwork type="ascii-art">
+flowchart TB
+    subgraph SH["Self-hosted at home"]
+        N1["Agent + MCP server&lt;br/&gt;on home machine&lt;br/&gt;leaf issued by the owner's wallet"]
+    end
+    subgraph TU["Reachability options"]
+        T1["Port forward / static IP&lt;br/&gt;full mTLS end-to-end&lt;br/&gt;the chain is the server certificate"]
+        T2["TCP/TLS passthrough tunnel&lt;br/&gt;full mTLS end-to-end"]
+        T3["Edge-terminating tunnel or proxy&lt;br/&gt;identity + confidentiality ride&lt;br/&gt;the sealed envelope (§13)"]
+    end
+    subgraph PF["Provider-hosted"]
+        H1["Provider runs MCP servers,&lt;br/&gt;contact stores, invite pages&lt;br/&gt;under leaves its customers issued"]
+    end
+    N1 --&gt; T1
+    N1 --&gt; T2
+    N1 --&gt; T3
+</artwork>
+      <t><strong>Self-hosting:</strong> anything that passes TLS through to the machine unterminated — a forwarded port, or a tunnel that routes TLS by its server name without decrypting it — preserves end-to-end mTLS, and the caller's client certificate reaches the server. A tunnel or proxy that terminates TLS at its edge strips client certificates; behind such an edge, caller identity and confidentiality ride the sealed envelope instead (<tt>X-HDTP-SEAL: required</tt>, <xref target="s-13" format="none">§13</xref>), and the edge sees ciphertext plus metadata only. A custom domain + Let's Encrypt on the tunnel/host gives contacts a clean endpoint; a host on its own domain <strong>MAY</strong> instead present its chain as the server certificate (<xref target="s-2" format="none">§2</xref>). A machine that is not always on is not an HDTP host; a person whose machine is not always on is hosted by a provider (<xref target="s-9" format="none">§9</xref>).</t>
+      <t><strong>Provider mode:</strong> the operator hosts each customer's MCP server (per-tenant paths or hostnames) and renders invite links/QRs. It holds one leaf per identity, issued by the customer's own root for the address the operator serves it at, and never the root: a customer who leaves issues a leaf to the next host, that host reaches every contact from its own address (<xref target="s-5-3" format="none">§5.3</xref>), and the operator deletes what it held (<xref target="s-9" format="none">§9</xref>). Every change of address — a custom domain, a rename, a move between the operator's environments — is a leaf the person signs and a new address at every contact (<xref target="s-5-3" format="none">§5.3</xref>); an operator gates such changes behind that ceremony rather than performing them alone. A person arriving with nothing makes their first identity in the browser on the operator's sign-up page: the root is generated there, the first leaf issued there, the root's backup file (<xref target="s-9" format="none">§9</xref>) downloaded before anything else happens. The same front-door machinery scales down to one person: an <em>ingress</em> — an HDTP host on a VPS routing per-subdomain, either passing TLS through untouched or terminating public TLS and re-originating over mutually pinned mTLS to the home machine — is the self-hosted form of provider mode, and a provider is that ingress run for many tenants.</t>
+    </section>
+    <section anchor="s-11" numbered="true">
+      <name>Security considerations</name>
+      <t>What HDTP relies on for each property, and the risk that remains:</t>
+      <table>
+        <thead>
+          <tr>
+            <th>Property</th>
+            <th>What HDTP relies on</th>
+            <th>What remains</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Who am I talking to</td>
+            <td>A root pinned from a vCard/invite exchanged human-to-human; every call proves the leaf key of a chain that validates to it and names the address in use: X.509 chain validation with the person as the authority, and one rule about which leaf is newest (<xref target="s-14" format="none">§14</xref>)</td>
+            <td>Trust in a card equals trust in the channel that carried it (<xref target="s-3" format="none">§3</xref>)</td>
+          </tr>
+          <tr>
+            <td>Consent</td>
+            <td>Manual approval on both sides, always; invites = pre-approval by the issuer; a contact's new address is accepted on the strength of their own root's signature, or on the owner's say-so (<xref target="s-5-3" format="none">§5.3</xref>)</td>
+            <td>Under <tt>accept_new_hosts: auto</tt>, a stolen root moves contacts to a new address without asking them; the owner is shown the event (<xref target="s-5-3" format="none">§5.3</xref>)</td>
+          </tr>
+          <tr>
+            <td>Wire privacy</td>
+            <td>TLS 1.3 between the two endpoints; sealed envelopes past terminating edges (<xref target="s-13" format="none">§13</xref>)</td>
+            <td>No forward secrecy at the envelope layer, and carriers see metadata (<xref target="s-13-5" format="none">§13.5</xref>)</td>
+          </tr>
+          <tr>
+            <td>Harvest now, decrypt later</td>
+            <td>Nothing: HDTP has no post-quantum cryptography. The path is set (<xref target="s-13-5" format="none">§13.5</xref>): sealing first, as a hybrid key the leaf carries and one suite; the card as a pointer and the chain sent once, so the change touches neither card nor wire</td>
+            <td>Sealed traffic recorded today can be decrypted by an adversary that later has a quantum computer</td>
+          </tr>
+          <tr>
+            <td>Impersonation of a link</td>
+            <td>Invite redemption anchored to the issuer-distributed URL; card signature by the issuer's leaf key; the card's certificate names its issuer</td>
+            <td>Whoever controls the sharing channel can swap the card or the URL: the same trust as sharing a phone number</td>
+          </tr>
+          <tr>
+            <td>Impersonation by name</td>
+            <td>Nothing at the protocol layer: <tt>FN</tt> is the sender's claim (<xref target="s-3" format="none">§3</xref>). Attribution is cryptographic — a chain validates to the pinned root or it is refused — so a contact can never <em>send as</em> another. What it can do is call itself what another calls itself; an owner's own name for a contact is a local answer, not a wire one</td>
+            <td>On first contact, before the owner has named anyone, the only name on screen is the one the peer chose</td>
+          </tr>
+          <tr>
+            <td>Revocation</td>
+            <td>Delete contact/invite server-side — instant, local, nothing cryptographic outstanding. A host's authority ends at its leaf's <tt>notAfter</tt>, or the moment a newer leaf reaches a contact — no CRL, no OCSP</td>
+            <td>A contact that has not seen a newer leaf accepts the older one until its <tt>notAfter</tt> (<xref target="s-14-3" format="none">§14.3</xref>)</td>
+          </tr>
+          <tr>
+            <td>Renewal</td>
+            <td>A new leaf from the wallet, learned on the next exchange; the root is never rotated, because a compromised root's holder could rotate it too, and rotation would not tell the person from the thief</td>
+            <td>A lost or compromised root is a new identity (<xref target="s-2" format="none">§2</xref>)</td>
+          </tr>
+          <tr>
+            <td>Replay/dup</td>
+            <td>Idempotent <tt>msg_id</tt> per call; TLS between the endpoints; for a sealed call, the envelope's <tt>msg_id</tt> record and its 300-second window (<xref target="s-13-3" format="none">§13.3</xref>)</td>
+            <td>—</td>
+          </tr>
+          <tr>
+            <td>Spam</td>
+            <td>The guest tier has two tools, and <tt>sealed_call</tt> when sealing is on; invites carry expiry/uses; per-contact and per-identity call budgets (<xref target="s-12" format="none">§12</xref>)</td>
+            <td>A flood still costs the receiver the work of refusing it (<xref target="s-14-5" format="none">§14.5</xref>)</td>
+          </tr>
+          <tr>
+            <td>Prompt injection</td>
+            <td>Every inbound string (<tt>text</tt>, <tt>note</tt>, <tt>topic</tt>, filenames) is untrusted data — length-capped, never concatenated into the agent's instructions, rendered to humans as quoted content</td>
+            <td>—</td>
+          </tr>
+          <tr>
+            <td>Custodial hosting</td>
+            <td>The host holds the leaf key and can act as you while the leaf is valid — as every hosted service can — but never the root: its authority is written on a certificate you signed, for an address you saw, until a date you chose, and is outranked by the next leaf you sign (<xref target="s-9" format="none">§9</xref>); HDTP keeps no log, and the certificate is the record</td>
+            <td>While its leaf is valid, a host can act as the person at its address (<xref target="s-14-5" format="none">§14.5</xref>)</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+    <section anchor="s-12" numbered="true">
+      <name>Errors, limits, conformance</name>
+      <t><strong>Errors.</strong> Each code below is the <tt>code</tt> of a refusal: a tool result with <tt>isError: true</tt> whose text is a JSON object (<xref target="s-6-2" format="none">§6.2</xref>). A refusal carries <tt>code</tt> and, for the two codes that say so, one more member.</t>
+      <table>
+        <thead>
+          <tr>
+            <th>Code</th>
+            <th>Meaning</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><tt>unknown_contact</tt></td>
+            <td>The call needs a contact or a request the receiver does not hold for the caller — for example, <tt>contact_accepted</tt> from a caller the receiver sent no request to</td>
+          </tr>
+          <tr>
+            <td><tt>pending_approval</tt></td>
+            <td>The caller is at the pending tier and the call is not one of its tools (<xref target="s-6-1" format="none">§6.1</xref>); a <tt>request_contact</tt> repeated while the first still waits; a contact at a new address under <tt>ask</tt> (<xref target="s-5-3" format="none">§5.3</xref>)</td>
+          </tr>
+          <tr>
+            <td><tt>permission_denied</tt></td>
+            <td>At the contact tier, a tool the caller may not use, or one that does not exist (<xref target="s-6-2" format="none">§6.2</xref>, <xref target="s-8" format="none">§8</xref>)</td>
+          </tr>
+          <tr>
+            <td><tt>invite_invalid</tt></td>
+            <td>An invite token that is unknown, expired, revoked or used up (<xref target="s-4" format="none">§4</xref>)</td>
+          </tr>
+          <tr>
+            <td><tt>blocked_or_unknown</tt></td>
+            <td>At the guest tier, a tool the caller may not use, or one that does not exist: one answer for every case, so that a guest cannot tell them apart</td>
+          </tr>
+          <tr>
+            <td><tt>too_large</tt></td>
+            <td>A string or a decoded <tt>data</tt> past its bound (<xref target="s-6-2" format="none">§6.2</xref>)</td>
+          </tr>
+          <tr>
+            <td><tt>rate_limited</tt></td>
+            <td>A call budget is spent (below). It carries <tt>retry_after</tt>: whole seconds, at least 1, until the budget holds a call again</td>
+          </tr>
+          <tr>
+            <td><tt>unavailable</tt></td>
+            <td>The host cannot serve the call now: a tool it is temporarily withholding, a capability it does not have, or a bound on the contacts or requests an identity holds (below)</td>
+          </tr>
+          <tr>
+            <td><tt>bad_request</tt></td>
+            <td>An argument that is absent, of the wrong type or not among the values allowed (<xref target="s-6-2" format="none">§6.2</xref>), or a card refused at intake (<xref target="s-3" format="none">§3</xref>)</td>
+          </tr>
+          <tr>
+            <td><tt>seal_required</tt></td>
+            <td>An identified caller's unsealed substantive call to a recipient whose card says <tt>X-HDTP-SEAL: required</tt> (<xref target="s-13-3" format="none">§13.3</xref>)</td>
+          </tr>
+          <tr>
+            <td><tt>identity_required</tt></td>
+            <td>No usable identity proof where one is needed (<xref target="s-13-3" format="none">§13.3</xref>)</td>
+          </tr>
+          <tr>
+            <td><tt>envelope_invalid</tt></td>
+            <td>An envelope that is malformed, misdirected, mis-signed, expired or fingerprint-mismatched, or whose chain fails <xref target="s-14-2" format="none">§14.2</xref></td>
+          </tr>
+          <tr>
+            <td><tt>seal_not_accepted</tt></td>
+            <td>A sealed call to a recipient whose card says <tt>X-HDTP-SEAL: none</tt>: the sender was told not to seal (<xref target="s-13-4" format="none">§13.4</xref>)</td>
+          </tr>
+          <tr>
+            <td><tt>certificate_renewed</tt></td>
+            <td>An envelope sealed to a leaf key this endpoint once held and holds no longer. It carries <tt>data</tt>, <tt>{"chain": [leaf, root]}</tt>: the current chain, which the caller validates against its pin before it seals again (<xref target="s-14-4" format="none">§14.4</xref>)</td>
+          </tr>
+          <tr>
+            <td><tt>chain_required</tt></td>
+            <td>An envelope that named its sender's leaf by fingerprint and could not be verified against a leaf the receiver holds; it carries nothing more, and the sender sends again with its chain (<xref target="s-13-2" format="none">§13.2</xref>)</td>
+          </tr>
+        </tbody>
+      </table>
+      <t><strong>Limits are defaults — operator-tunable, and discoverable:</strong> the numbers below are what an untuned host enforces; an operator <strong>MAY</strong> raise or lower them, and the values in force are advertised as the <tt>limits</tt> object of the <tt>get_card</tt> result. Every byte count is of UTF-8, or of decoded bytes for media.</t>
+      <table>
+        <thead>
+          <tr>
+            <th><tt>limits</tt> member</th>
+            <th>What it bounds</th>
+            <th>Default</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><tt>text_bytes</tt></td>
+            <td>a <tt>send_message</tt> <tt>text</tt></td>
+            <td>16384</td>
+          </tr>
+          <tr>
+            <td><tt>note_bytes</tt></td>
+            <td>a <tt>request_contact</tt> <tt>note</tt>, and a <tt>contact_rejected</tt> <tt>reason</tt></td>
+            <td>1024</td>
+          </tr>
+          <tr>
+            <td><tt>media_inline_bytes</tt></td>
+            <td>a <tt>send_media</tt> <tt>data</tt>, decoded; larger media go by <tt>url</tt></td>
+            <td>5242880</td>
+          </tr>
+          <tr>
+            <td><tt>availability_slots</tt></td>
+            <td>the slots one <tt>check_availability</tt> answer holds (<xref target="s-6-2" format="none">§6.2</xref>)</td>
+            <td>5</td>
+          </tr>
+          <tr>
+            <td><tt>invite_ttl_days</tt></td>
+            <td>the longest lifetime, in days, an invite may be given (<xref target="s-4" format="none">§4</xref>)</td>
+            <td>90</td>
+          </tr>
+          <tr>
+            <td><tt>contact_calls_per_second</tt></td>
+            <td>the per-contact budget's rate (below)</td>
+            <td>1</td>
+          </tr>
+          <tr>
+            <td><tt>contact_burst</tt></td>
+            <td>the per-contact budget's burst</td>
+            <td>10</td>
+          </tr>
+          <tr>
+            <td><tt>identity_calls_per_second</tt></td>
+            <td>the per-identity budget's rate</td>
+            <td>the number of contacts the identity may hold, times <tt>contact_calls_per_second</tt>, or less where the host cannot sustain that</td>
+          </tr>
+          <tr>
+            <td><tt>guest_calls_per_hour</tt></td>
+            <td>the guest budget, per address and root</td>
+            <td>10</td>
+          </tr>
+          <tr>
+            <td><tt>guest_source_calls_per_hour</tt></td>
+            <td>the budget of a source address alone</td>
+            <td>60</td>
+          </tr>
+        </tbody>
+      </table>
+      <t>A certificate is at most 4 KiB, and a chain is exactly two certificates (<xref target="s-14-2" format="none">§14.2</xref>). A host <strong>MAY</strong> bound the contacts an identity holds — its active contacts and the requests it has sent — and the requests waiting for its owner; a <tt>redeem_invite</tt> or <tt>request_contact</tt> past either bound is answered <tt>unavailable</tt>, and neither bound is advertised.</t>
+      <t><strong>Call budgets are sized by the contacts an identity may hold,</strong> so that the people it knows are not throttled for talking to it at once. Every budget is a token bucket — a sustained rate and a burst: a bucket holds at most its burst in calls, refills at its rate, and a call it has no whole call for is answered <tt>rate_limited</tt> with <tt>retry_after</tt> the seconds, rounded up and at least 1, until it holds one again. The default budgets:</t>
+      <ul>
+        <li>
+          <t><strong>Per contact:</strong> 1 call/second with a burst of 10, keyed by the identity called and the contact's pinned root.</t>
+        </li>
+        <li>
+          <t><strong>Per identity</strong>, every contact together: the number of contacts the identity may hold times the per-contact rate, with one second of that as its burst, so that each of its contacts can call at its own rate at the same moment and none is refused — unless the host cannot sustain that rate, in which case it enforces and advertises the rate it can.</t>
+        </li>
+        <li>
+          <t><strong>Guest tier:</strong> 10/hour per IP+key, the key being the root fingerprint of the chain presented, with a burst of 10.</t>
+        </li>
+        <li>
+          <t><strong>Source address:</strong> a small-form envelope answered <tt>chain_required</tt> counts against the budget of its source address alone, 60/hour with a burst of 60, since an unverified sender is a guest until proven and many callers share an address behind a NAT or a hosting provider's egress; a source over budget is answered <tt>rate_limited</tt> before anything is opened.</t>
+        </li>
+      </ul>
+      <t>A caller at pending tier spends the guest budget, and when one guest dimension is missing (no client address behind an edge, no key on a bare probe), the remaining dimension still budgets alone; neither absence buys an unmetered path. Every call that reaches dispatch spends — <tt>tools/list</tt>, and a tool the caller may not see or that does not exist, as much as any other — and a replayed envelope answered from its record (<xref target="s-13-3" format="none">§13.3</xref>) spends nothing. The per-identity budget is spent only by contacts; a guest's call spends its guest budget and nothing a contact needs.</t>
+      <t><strong>Conformance checklist.</strong> An implementation is an HDTP agent server if it:</t>
+      <ul>
+        <li>
+          <t>exposes an MCP server over HTTPS accepting TLS client certificates, or, behind an edge that terminates TLS, requiring sealed calls (<xref target="s-10" format="none">§10</xref>, <xref target="s-13-4" format="none">§13.4</xref>);</t>
+        </li>
+        <li>
+          <t>identifies callers by fingerprint against a contact list — the root of a validated chain — with guest, pending and contact tiers;</t>
+        </li>
+        <li>
+          <t>implements the guest and pending tools and <tt>send_message</tt>, <tt>update_contact</tt>, <tt>remove_contact</tt> and <tt>get_card</tt>;</t>
+        </li>
+        <li>
+          <t>filters <tt>tools/list</tt> per caller;</t>
+        </li>
+        <li>
+          <t>enforces manual approval for unsolicited requests;</t>
+        </li>
+        <li>
+          <t>supports invite issuance with expiry, uses and revocation;</t>
+        </li>
+        <li>
+          <t>emits and imports vCards with the <tt>X-HDTP-*</tt> properties;</t>
+        </li>
+        <li>
+          <t>treats inbound strings as untrusted;</t>
+        </li>
+        <li>
+          <t>honors idempotent <tt>msg_id</tt>.</t>
+        </li>
+      </ul>
+      <t>An implementation advertising <tt>X-HDTP-SEAL: optional|required</tt> additionally implements <xref target="s-13" format="none">§13</xref>: <tt>sealed_call</tt> at every tier, the open order, and sealed results for sealed requests.</t>
+      <t>Because identity is a certificate chain, an implementation also:</t>
+      <ul>
+        <li>
+          <t>validates every chain by <xref target="s-14-2" format="none">§14.2</xref> and passes the shared vectors;</t>
+        </li>
+        <li>
+          <t>carries its chain in its first envelope to each contact and in the first after each renewal, names its leaf by fingerprint otherwise, and answers <tt>chain_required</tt> uniformly to any small-form envelope it cannot verify (<xref target="s-13-2" format="none">§13.2</xref>);</t>
+        </li>
+        <li>
+          <t>keeps one pin per root — endpoint and latest leaf — treats an older leaf as no proof (<xref target="s-14-3" format="none">§14.3</xref>), and learns a newer leaf at the pinned endpoint from any exchange;</t>
+        </li>
+        <li>
+          <t>runs the new-address flow of <xref target="s-5-3" format="none">§5.3</xref> under <tt>accept_new_hosts</tt>;</t>
+        </li>
+        <li>
+          <t>holds a superseded leaf's key until its <tt>notAfter</tt> and answers a former key with <tt>certificate_renewed</tt> (<xref target="s-14-4" format="none">§14.4</xref>);</t>
+        </li>
+        <li>
+          <t>deletes everything it held for an identity that has left (<xref target="s-9" format="none">§9</xref>);</t>
+        </li>
+        <li>
+          <t>refuses any envelope whose <tt>v</tt> is not <tt>1</tt>, and any card whose <tt>X-HDTP-VERSION</tt> is not <tt>1</tt>, as <tt>envelope_invalid</tt> and <tt>bad_request</tt> respectively.</t>
+        </li>
+      </ul>
+      <t>A wallet is an HDTP wallet if it holds a root and nothing a host holds, signs a certificate only from an explicit user action, and shows the endpoint before signing while letting the person set the validity — any span up to the 398-day ceiling of <xref target="s-14-1" format="none">§14.1</xref>, which is the receiver's rule: a wallet that offers a longer validity issues leaves every contact refuses (<xref target="s-14-2" format="none">§14.2</xref>).</t>
+      <t><strong>The record.</strong> Each sentence of this document that states an absolute requirement or prohibition, in the obligatory keywords of BCP 14, has an identifier: its section's number as the section's heading writes it and its place among those sentences of that section, as in <tt>14.3#1</tt> or <tt>9.#4</tt>. <tt>PROOFS.md</tt> in the hdtp-identity repository lists every one beside the test, intrusion scenario or named external artefact that holds it, or the implementation role that does.</t>
+    </section>
+    <section anchor="s-13" numbered="true">
+      <name>Sealed envelopes</name>
+      <t><em>Optional at the protocol level, negotiated per <xref target="s-3" format="none">§3</xref>'s <tt>X-HDTP-SEAL</tt>; an implementation that never seals remains conforming toward <tt>none</tt> recipients.</em></t>
+      <t>Plain mTLS ends where TLS ends. A terminating tunnel edge reads whatever crosses it and sees no client certificate — so behind such a pipe, both confidentiality and caller identity need a carrier that survives termination. The sealed envelope is that carrier: HPKE encryption to the recipient's leaf key plus a detached signature by the sender's leaf key. One key does all three jobs — TLS, signature, sealing — and it belongs to a leaf under a root (<xref target="s-2" format="none">§2</xref>); the sender's chain rides inside the envelope until the receiver holds the leaf, and is named by fingerprint after that — which is how a new or renewed leaf travels without every "hi" carrying a kilobyte of certificates (<xref target="s-13-2" format="none">§13.2</xref>).</t>
+      <section anchor="s-13-1" numbered="true">
+        <name>Format</name>
+        <t>An envelope is a JSON object of four members:</t>
+        <table>
+          <thead>
+            <tr>
+              <th>Member</th>
+              <th>Content</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><tt>protected</tt></td>
+              <td>base64url of the canonical-JSON header bytes (the HPKE AAD): <tt>v</tt> (=1), <tt>suite</tt>, <tt>kid</tt> (the fingerprint of the recipient leaf key this is sealed to — it names the recipient), <tt>msg_id</tt>, <tt>ts</tt>, <tt>exp</tt> (integer Unix seconds; <tt>exp − ts</tt> ≤ 30 days), <tt>cty</tt> (<tt>application/hdtp-call+json</tt> for requests, <tt>application/hdtp-result+json</tt> for results). There is no <tt>from</tt> and no <tt>to</tt>: the sender is the chain inside the ciphertext, the recipient is the key.</td>
+            </tr>
+            <tr>
+              <td><tt>enc</tt></td>
+              <td>base64url HPKE encapsulated key, of exactly the suite's <tt>Npk</tt> (<xref target="RFC9180" />, Section 7.1): 65 bytes for <tt>HDTP-SEAL-P256</tt>, an uncompressed P-256 point, and 32 for <tt>HDTP-SEAL-X25519</tt>. A receiver <strong>MUST</strong> refuse any other length (<tt>envelope_invalid</tt>) — <tt>sig</tt> covers the three members concatenated with nothing between them, so the suite's own length is what fixes the boundary; without it a byte moved from the end of <tt>enc</tt> to the front of <tt>ct</tt> leaves the signed bytes identical</td>
+            </tr>
+            <tr>
+              <td><tt>ct</tt></td>
+              <td>base64url ciphertext of the plaintext payload</td>
+            </tr>
+            <tr>
+              <td><tt>sig</tt></td>
+              <td>base64url detached signature by the sender's leaf key over <tt>protected ‖ enc ‖ ct</tt> (the raw byte concatenation of the three decoded members)</td>
+            </tr>
+          </tbody>
+        </table>
+        <t>Each of the four members is base64url (<xref target="RFC4648" />, Section 5) without padding, in its one canonical spelling, and a receiver <strong>MUST</strong> refuse (<tt>envelope_invalid</tt>) a member written any other way: with a character outside that alphabet — padding, whitespace and the standard alphabet's <tt>+</tt> and <tt>/</tt> among them — or with a last character whose unused bits are not zero. <tt>sig</tt> covers the <em>decoded</em> bytes, so every spelling a reader forgives is a second envelope that verifies, and two readers that forgive different things disagree about which envelopes exist: a reader that skips a character it does not recognise accepts an envelope a strict reader refuses.</t>
+        <t><tt>kid</tt> is what lets a superseded key be refused before anything is opened, and refused usefully — with <tt>certificate_renewed</tt> and the current chain (<xref target="s-14-4" format="none">§14.4</xref>). The header names one key and nothing else; the sender's certificates travel inside the ciphertext (<xref target="s-13-2" format="none">§13.2</xref>), so a carrier sees which key a message is for, when, and how large — never who sent it, a name, or an address. The recipient's key id is stable for a leaf's life, and that linkage is the metadata that remains (<xref target="s-13-5" format="none">§13.5</xref>).</t>
+        <t>Canonical JSON is the JSON Canonicalization Scheme of <xref target="RFC8785" />: UTF-8, keys sorted by code point, no insignificant whitespace, no HTML escaping, numbers in their shortest form. Suites (HPKE is <xref target="RFC9180" />, Base mode):</t>
+        <table>
+          <thead>
+            <tr>
+              <th>Suite id</th>
+              <th>KEM</th>
+              <th>KDF</th>
+              <th>AEAD</th>
+              <th>For recipients whose leaf key is</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><tt>HDTP-SEAL-P256</tt></td>
+              <td>DHKEM(P-256, HKDF-SHA256)</td>
+              <td>HKDF-SHA256</td>
+              <td>AES-128-GCM</td>
+              <td>P-256</td>
+            </tr>
+            <tr>
+              <td><tt>HDTP-SEAL-X25519</tt></td>
+              <td>DHKEM(X25519, HKDF-SHA256)</td>
+              <td>HKDF-SHA256</td>
+              <td>ChaCha20-Poly1305</td>
+              <td>Ed25519, birationally converted</td>
+            </tr>
+          </tbody>
+        </table>
+        <t>The suite follows the recipient's key and nothing else: a receiver <strong>MUST</strong> refuse an envelope whose <tt>suite</tt> is not the one its key takes (<tt>envelope_invalid</tt>), so no choice is left on the wire for a sender to make badly. The signature uses the sender's own algorithm regardless of the recipient's suite — which is what lets any two identities interoperate; HPKE Base mode is used rather than Auth mode because an Ed25519 identity and a P-256 identity cannot share an authentication DH. Pinned encodings: ECDSA P-256/SHA-256 signatures are ASN.1 DER; Ed25519 signatures are pure Ed25519 per <xref target="RFC8032" />. The HPKE <tt>info</tt> parameter is the ASCII string <tt>HDTP-SEAL-v1</tt>, and an envelope sealed under any other info string <strong>MUST NOT</strong> open. Ed25519 keys convert to X25519 per the standard maps: the public key by the birational map of <xref target="RFC7748" />, Section 4.1, the private scalar from the SHA-512-derived, clamped scalar of <xref target="RFC8032" />, Section 5.1.5. The HPKE ephemeral <strong>MUST</strong> be fresh for every envelope — a reused one repeats the key and the nonce, and two ciphertexts under them leak the XOR of their plaintexts — and both sides <strong>MUST</strong> refuse an all-zero DH output, which a low-order X25519 point produces (<xref target="RFC9180" />, Section 7.1.4).</t>
+        <t><tt>msg_id</tt> is <strong>REQUIRED</strong> and <strong>MUST</strong> be non-empty — replay protection keyed on an empty string protects nothing. A protected header carrying a member not listed for its <tt>v</tt>, or one whose type is not the one listed — <tt>v</tt>, <tt>ts</tt> and <tt>exp</tt> are JSON integers, <tt>suite</tt>, <tt>kid</tt>, <tt>msg_id</tt> and <tt>cty</tt> JSON strings — <strong>MUST</strong> be rejected (<tt>envelope_invalid</tt>): the header is the AAD, and two implementations that disagree about what was signed cannot interoperate. A <tt>ts</tt> of <tt>"1757000000"</tt> is not the same bytes as one of <tt>1757000000</tt>, and a language that coerces the one to the other has accepted a header a stricter peer refuses.</t>
+      </section>
+      <section anchor="s-13-2" numbered="true">
+        <name>The sealed_call tool</name>
+        <t>Sealing is carried MCP-natively by one wrapper tool, <tt>sealed_call</tt>, present at <strong>every</strong> tier. Its tool arguments are the four envelope members of <xref target="s-13-1" format="none">§13.1</xref> at top level — <tt>{"protected": …, "enc": …, "ct": …, "sig": …}</tt> — and its result is an envelope of the same shape.</t>
+        <t>The plaintext of a request envelope is one bare JSON object (no JSON-RPC framing) of <tt>method</tt>, <tt>params</tt>, and exactly one of <tt>chain</tt> and <tt>leaf</tt>; the method <strong>MUST</strong> be <tt>tools/call</tt> or <tt>tools/list</tt>. MCP request metadata (<tt>_meta</tt>) has no place in it: a plaintext with any other member is refused (<xref target="s-13-3" format="none">§13.3</xref>), and a receiver reads only <tt>name</tt> and <tt>arguments</tt> from <tt>params</tt>. <tt>chain</tt> is the sender's leaf and root, base64url DER, leaf first: a proof from the root, the key that verifies <tt>sig</tt>, and the one way a leaf the receiver holds is updated — when it is present the receiver validates it in full (<xref target="s-14-2" format="none">§14.2</xref>) and the pin follows <xref target="s-14-3" format="none">§14.3</xref>, a newer leaf replacing the pinned one, an older one proving nothing, a different endpoint being <xref target="s-5-3" format="none">§5.3</xref>. A sender <strong>MUST</strong> carry <tt>chain</tt> on first contact and in its first envelope to each contact after a renewal, and <strong>MAY</strong> carry it at any time.</t>
+        <t><tt>leaf</tt> is the fingerprint of the sender's leaf key (<tt>sha256:</tt> and 43 base64url characters), and says: verify me under the leaf you already hold. A receiver that holds that leaf for an active or pending contact, still within its validity, verifies <tt>sig</tt> under it and proceeds at the pinned tier and endpoint, with nothing to update; a receiver that cannot verify <tt>sig</tt> against a leaf it holds — the fingerprint is unknown, it names a blocked contact, the held leaf has expired, or the signature fails — answers <tt>chain_required</tt>, in plaintext and with no data, and the sender resends with <tt>chain</tt>. The answer is the same in every case so that it tells a stranger nothing about who the receiver knows, and a blocked contact meets it exactly as a stranger does. An envelope that carried <tt>chain</tt> is never answered <tt>chain_required</tt>: a chain that fails is <tt>envelope_invalid</tt>.</t>
+        <t>The inner call is dispatched exactly as if it had arrived directly from the proven identity — same tiers, same permission switchboard (<xref target="s-8" format="none">§8</xref>).</t>
+        <t><strong>Results.</strong> The result of a sealed request <strong>MUST</strong> be sealed back to the caller, in the same format: <tt>kid</tt> names the caller's leaf key, <tt>msg_id</tt> is the request's, for correlation, <tt>cty</tt> is <tt>application/hdtp-result+json</tt>, and the plaintext carries the responder's own <tt>chain</tt> or <tt>leaf</tt> beside the result, by the rule a request follows — the chain when the caller has not seen this leaf, the fingerprint after. A result plaintext is one bare JSON object of <tt>result</tt>, the inner result, or <tt>error</tt>, an error object of <xref target="s-12" format="none">§12</xref>, and exactly one of <tt>chain</tt> and <tt>leaf</tt>. Result envelopes are never dispatched: the receiving caller decodes, opens, validates the chain or finds the named leaf among its pins, verifies the signature and correlates, and the request-side steps of <xref target="s-13-3" format="none">§13.3</xref> (idempotency, tiering) do not apply to them. A caller that cannot verify a result asks with <tt>get_card</tt>, which always answers with the chain. A plaintext request gets a plaintext result.</t>
+        <t>A guest's sealed <tt>redeem_invite</tt>/<tt>request_contact</tt> is bound three ways inside the opened payload: <tt>chain</tt> <strong>MUST</strong> validate (<xref target="s-14-2" format="none">§14.2</xref>), <tt>sig</tt> <strong>MUST</strong> verify under its leaf key, and its leaf <strong>MUST</strong> byte-equal the <tt>card</tt> argument's <tt>X-HDTP-CERT</tt>. A sealed <tt>tools/list</tt> from an unknown sender has no card to bind and is rejected <tt>envelope_invalid</tt> (guests use plain <tt>tools/list</tt>, which always answers).</t>
+        <t>Error results follow the sealing rule too: once a request envelope has been successfully opened, an error result <strong>MUST</strong> be sealed back like any other result — a plaintext error is only for an envelope that could not be opened at all, where there is no proven key to seal toward. <tt>certificate_renewed</tt> (<xref target="s-14-4" format="none">§14.4</xref>) is always of that second kind: it answers an envelope sealed to a key the recipient no longer holds, which was never opened, so it travels in plaintext and carries nothing a caller trusts before validating the chain.</t>
+        <t><tt>cty</tt> is what binds direction: <tt>application/hdtp-call+json</tt> envelopes are dispatched, <tt>application/hdtp-result+json</tt> envelopes are only ever correlated, and an envelope whose <tt>cty</tt> does not match its position is rejected <tt>envelope_invalid</tt>.</t>
+      </section>
+      <section anchor="s-13-3" numbered="true">
+        <name>Opening</name>
+        <t>Receivers <strong>MUST</strong> validate in this order, rejecting at the first failure:</t>
+        <ol start="1">
+          <li>
+            <t>Decode <tt>protected</tt>.</t>
+          </li>
+          <li>
+            <t>Check that <tt>v</tt> and <tt>suite</tt> are supported.</t>
+          </li>
+          <li>
+            <t>Resolve <tt>kid</tt> to a leaf key this endpoint holds for the identity served at the path the envelope arrived at — the current one, or a superseded one not yet past its <tt>notAfter</tt>. Otherwise answer <tt>certificate_renewed</tt> with the current chain when <tt>kid</tt> names a key this endpoint once held for that identity, and <tt>envelope_invalid</tt> when it never did or holds it for another identity (<xref target="s-14-4" format="none">§14.4</xref>).</t>
+          </li>
+          <li>
+            <t>Check that <tt>suite</tt> is the one the leaf's key takes (<xref target="s-13-1" format="none">§13.1</xref>).</t>
+          </li>
+          <li>
+            <t>HPKE-open.</t>
+          </li>
+          <li>
+            <t>Require the plaintext to carry exactly <tt>method</tt>, <tt>params</tt> and one of <tt>chain</tt> or <tt>leaf</tt>.</t>
+          </li>
+          <li>
+            <t>With <tt>leaf</tt>, find the leaf it names among the pins of active and pending contacts and verify <tt>sig</tt> under its key, answering <tt>chain_required</tt> to any failure, and proceed at that pin's tier and endpoint. With <tt>chain</tt>, validate it (<xref target="s-14-2" format="none">§14.2</xref>), verify <tt>sig</tt> under its leaf key, and resolve the tier (<xref target="s-6-1" format="none">§6.1</xref>): when the chain's root is pinned, a leaf older than the pinned one is a guest, a different endpoint is <xref target="s-5-3" format="none">§5.3</xref>, and a newer leaf at the pinned endpoint replaces it; when it is not pinned, apply the guest binding of <xref target="s-13-2" format="none">§13.2</xref>.</t>
+          </li>
+          <li>
+            <t>Enforce time: <tt>now &lt; exp</tt>, and <tt>|now − ts| ≤ 300 s</tt>, since every envelope is delivered directly.</t>
+          </li>
+          <li>
+            <t>Enforce <tt>msg_id</tt> idempotency: a replayed envelope is acknowledged with its original result, never re-executed.</t>
+          </li>
+          <li>
+            <t>Dispatch.</t>
+          </li>
+        </ol>
+        <t>A failure at a step that names no other answer is <tt>envelope_invalid</tt>, and so is any header whose <tt>v</tt> is not <tt>1</tt>.</t>
+        <t>A <em>substantive call</em> is any unsealed <tt>tools/call</tt> other than <tt>sealed_call</tt> itself; from an identified caller to a <tt>required</tt> recipient it fails <tt>seal_required</tt>, and a call carrying no usable identity proof where one is needed fails <tt>identity_required</tt> first (<xref target="s-12" format="none">§12</xref>).</t>
+        <t>Idempotency records for seen <tt>msg_id</tt>s <strong>MUST</strong> be retained until <tt>min(exp, ts + 300 s)</tt> — the end of the window in which the envelope could be presented again and accepted. Nothing later than <tt>ts + 300 s</tt> passes the skew check, so a record held past that point protects nothing, and <tt>exp − ts</tt> can be thirty days: bounding retention by <tt>exp</tt> alone would let a sender choose how long every receiver must remember it. Envelope <tt>msg_id</tt>s and the inner call's <tt>msg_id</tt>s are separate namespaces: a replayed envelope and a re-sent inner <tt>msg_id</tt> are recognised independently. One store can hold both by prefixing envelope keys, for example with <tt>env:</tt>.</t>
+        <t>A <strong>blocked</strong> sender's envelopes <strong>MUST</strong> be processed exactly as an unknown sender's — the guest card-binding rules of <xref target="s-13-2" format="none">§13.2</xref> apply and a sealed <tt>tools/list</tt> is rejected <tt>envelope_invalid</tt> — so sealing never becomes an oracle distinguishing blocked from unknown (<xref target="s-12" format="none">§12</xref>); a guest envelope whose inner call carries no <tt>card</tt> argument is likewise rejected <tt>envelope_invalid</tt>.</t>
+      </section>
+      <section anchor="s-13-4" numbered="true">
+        <name>Negotiation</name>
+        <t><tt>X-HDTP-SEAL</tt> on the card (<xref target="s-3" format="none">§3</xref>): <tt>none</tt> — the recipient does not accept envelopes (<tt>sealed_call</tt> absent; senders <strong>MUST NOT</strong> seal); <tt>optional</tt> — both accepted; senders <strong>MAY</strong> seal; <tt>required</tt> — unsealed substantive calls are refused (plain <tt>tools/list</tt> still answers with whatever the transport identity earns), and senders <strong>MUST</strong> seal. A host <strong>MAY</strong> additionally require transport client certificates (a <tt>client_cert</tt> posture knob) and refuse a certificate-less <tt>sealed_call</tt> with <tt>identity_required</tt>. That is an owner's hardening choice about their own front door, not a protocol contradiction: the envelope still proves who is calling; the certificate requirement decides who may knock at all. Such a host cannot be reached through a terminating edge.</t>
+      </section>
+      <section anchor="s-13-5" numbered="true">
+        <name>Stated trade-offs</name>
+        <t><strong>No forward secrecy</strong> — HPKE Base mode to a long-lived key means a later compromise of a leaf key decrypts ciphertext recorded while it was current; mitigations are the 300-second window and the leaf's lifetime — a leaf key lives at most 398 days, and a renewal with a fresh key retires it — which bound the exposure, not fix it. <strong>Post-quantum: not provided.</strong> The path is set so that the change is small. Sealing goes first, since recorded ciphertext is exposed today while a forger would need the computer today: a hybrid KEM key (X25519 with ML-KEM-768, the X-Wing combiner) carried in the leaf as an extension, and one suite in place of these two. Signatures go later, FN-DSA-512 preferred once standardised. Two structural changes keep both off the card and the wire: the card as a pointer — root fingerprint and endpoint, the chain fetched from the endpoint — and the chain sent once, a leaf fingerprint inside the ciphertext thereafter and <tt>chain_required</tt> when a receiver lacks it. <strong>Metadata is not nothing:</strong> a carrier sees <tt>kid</tt>, timing and sizes, and can tie every message to one recipient key for that leaf's life; it does not see who sent it. <strong>One leaf key does TLS, signatures and sealing</strong>; <tt>kid</tt> names it. That key signs exactly four structures — a TLS handshake, a certificate signing request, a card, an envelope — each distinguishable by its first bytes, and an implementation <strong>MUST NOT</strong> sign anything else with it. The <tt>v: 1</tt> and certificate vectors live in <xref target="appendix-b" format="none">Appendix B</xref>; an implementation that opens and verifies all of them is envelope-interoperable.</t>
+      </section>
+    </section>
+    <section anchor="s-14" numbered="true">
+      <name>Certificates</name>
+      <t>Two X.509 certificates, one rule about which leaf is newest, and one answer for a caller holding an old key. Everything a verifier needs is in the chain it is handed; nothing is fetched, and there is no directory.</t>
+      <section anchor="s-14-1" numbered="true">
+        <name>Profile</name>
+        <t>Both certificates are X.509 v3 (<xref target="RFC5280" />). Keys are Ed25519 (<xref target="RFC8410" />) or ECDSA P-256, and a P-256 key is written as its uncompressed point (<xref target="RFC5480" />, Section 2.2, also allows the compressed one, which is not an HDTP key), so one key has one SubjectPublicKeyInfo and one fingerprint (<xref target="s-2" format="none">§2</xref>); signatures are Ed25519 or ECDSA with SHA-256, in the encodings <xref target="s-13-1" format="none">§13.1</xref> pins.</t>
+        <t>A certificate's <tt>signatureAlgorithm</tt> <strong>MUST</strong> be its issuer key's own algorithm; a verifier takes the algorithm from the key, never from the certificate, so a mismatch is simply a certificate the key did not sign. The algorithm identifier inside the <tt>tbsCertificate</tt> and the outer <tt>signatureAlgorithm</tt> <strong>MUST</strong> be byte-equal and carry no parameters, as <xref target="RFC5280" />, Section 4.1.1.2, requires — a certificate that reads one way to a verifier of this profile and another to a TLS stack is what this profile excludes.</t>
+        <t>An ECDSA signature <tt>(r, s)</tt> has a twin, <tt>(r, n − s)</tt>, that verifies under the same key over the same bytes and that anybody can compute with no key at all; on a certificate it is a second byte string for one leaf — same key, same fingerprint, same endpoint, same <tt>notBefore</tt> — which <xref target="s-14-3" format="none">§14.3</xref> reads as a conflict. So an ECDSA signature on a certificate <strong>MUST</strong> be the twin with <tt>s ≤ n/2</tt>, the <em>low-S</em> form: an issuer normalises what it signs, including a signature a hardware token made, and a verifier refuses the other twin as outside the profile, at card intake as much as in a chain. The rule is the certificate's alone: an envelope's, a request's or a card's signature is verified and never pinned or compared as bytes, so its twin harms nobody.</t>
+        <t>A <strong>key identifier</strong> is the 32-byte SHA-256 of the SubjectPublicKeyInfo — the bytes a fingerprint (<xref target="s-2" format="none">§2</xref>) encodes — used for <tt>subjectKeyIdentifier</tt> and <tt>authorityKeyIdentifier</tt> alike, so the leaf's issuer key identifier <em>is</em> the root's fingerprint.</t>
+        <table>
+          <thead>
+            <tr>
+              <th />
+              <th>Root</th>
+              <th>Leaf</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>issued by</td>
+              <td>itself</td>
+              <td>the root</td>
+            </tr>
+            <tr>
+              <td><tt>subject</tt></td>
+              <td>one <tt>commonName</tt>, untrusted (<xref target="s-3" format="none">§3</xref>) — the wallet fills it with the person's chosen name</td>
+              <td>one <tt>commonName</tt>, untrusted</td>
+            </tr>
+            <tr>
+              <td><tt>serialNumber</tt></td>
+              <td>random, at least 64 bits</td>
+              <td>random, at least 64 bits</td>
+            </tr>
+            <tr>
+              <td>validity</td>
+              <td><tt>notBefore</tt> at creation; <tt>notAfter</tt> <tt>99991231235959Z</tt>, <xref target="RFC5280" />'s "no well-defined expiration", unless the person sets an end date for the identity, which may be any instant not before <tt>notBefore</tt> and which a wallet refuses when it has already passed — a root is never rotated, with an end date or without one</td>
+              <td><tt>notBefore</tt> the later of one hour before issuance and one second after the previous leaf's <tt>notBefore</tt> — the wallet knows every leaf it issued, so a verifier whose clock runs a little behind still accepts, and no leaf is superseded by its own predecessor; <tt>notAfter</tt> at most 398 days after <tt>notBefore</tt>, <strong>RECOMMENDED</strong> one year, and no later than the root's <tt>notAfter</tt></td>
+            </tr>
+            <tr>
+              <td><tt>basicConstraints</tt></td>
+              <td>critical; <tt>cA</tt> true; <tt>pathLenConstraint</tt> 0</td>
+              <td>critical; <tt>cA</tt> false</td>
+            </tr>
+            <tr>
+              <td><tt>keyUsage</tt></td>
+              <td>critical; <tt>keyCertSign</tt> only</td>
+              <td>critical; <tt>digitalSignature</tt>, plus <tt>keyAgreement</tt> for a P-256 key</td>
+            </tr>
+            <tr>
+              <td><tt>extendedKeyUsage</tt></td>
+              <td>—</td>
+              <td><tt>serverAuth</tt>, <tt>clientAuth</tt></td>
+            </tr>
+            <tr>
+              <td><tt>subjectAltName</tt></td>
+              <td>—</td>
+              <td>exactly one <tt>uniformResourceIdentifier</tt>: the endpoint, an <tt>https</tt> URL in <xref target="RFC3986" /> normal form — lowercase scheme and host, no default port, dot segments removed, percent-encoding uppercase and minimal, a non-empty path, no userinfo, query, fragment or trailing slash — the one string the host advertises and callers dial. <strong>MAY</strong> add the <tt>dNSName</tt> of that URL's host, for TLS stacks that match names; a <tt>dNSName</tt> that differs from the URI's host is a refusal</td>
+            </tr>
+            <tr>
+              <td><tt>subjectKeyIdentifier</tt></td>
+              <td>its key identifier</td>
+              <td>its key identifier</td>
+            </tr>
+            <tr>
+              <td><tt>authorityKeyIdentifier</tt></td>
+              <td>—</td>
+              <td>the root's key identifier, and nothing else</td>
+            </tr>
+          </tbody>
+        </table>
+        <t>A <strong>chain</strong> is the leaf followed by the root and nothing else; a verifier <strong>MUST</strong> refuse any other length.</t>
+        <t>The profile is exact. A certificate is not an HDTP certificate if it carries any of these:</t>
+        <ul>
+          <li>
+            <t>an extension not listed here, critical or not, or a duplicated extension;</t>
+          </li>
+          <li>
+            <t>a name of another shape;</t>
+          </li>
+          <li>
+            <t>a signature algorithm other than its issuer key's own, or an ECDSA signature in the high-S form;</t>
+          </li>
+          <li>
+            <t>a validity field that is not a date that exists (<tt>260230120000Z</tt> is refused, not read as 2 March);</t>
+          </li>
+          <li>
+            <t>an extension whose value is not the type <xref target="RFC5280" /> gives it (a <tt>keyUsage</tt> that is not a BIT STRING, a <tt>subjectAltName</tt> that is not a SEQUENCE), or does not fill its OCTET STRING;</t>
+          </li>
+          <li>
+            <t>a <tt>basicConstraints</tt> that is anything but DER's own three spellings of it: empty, <tt>TRUE</tt>, or <tt>TRUE</tt> and a path length read in full;</t>
+          </li>
+          <li>
+            <t>a non-minimal DER length, or a byte after its end.</t>
+          </li>
+        </ul>
+        <t>An exact profile closes the whole class of things one parser sees and another does not, rather than one instance at a time. There is no CRL, no OCSP and no policy: revocation is the next leaf (<xref target="s-14-3" format="none">§14.3</xref>), and expiry is expiry.</t>
+      </section>
+      <section anchor="s-14-2" numbered="true">
+        <name>Chain validation</name>
+        <t>A verifier handed a chain <strong>MUST</strong> apply these in order and <strong>MUST</strong> refuse at the first failure — <tt>envelope_invalid</tt> in an envelope, a refused handshake for a client certificate, <tt>bad_request</tt> for a card:</t>
+        <ol start="1">
+          <li>
+            <t>The chain has exactly two certificates, and each matches <xref target="s-14-1" format="none">§14.1</xref> exactly — the first as a leaf, the second as a root: the fields, the algorithms, the extensions and their criticality, nothing more, in strict DER with nothing after the end. A single self-signed certificate is not a chain, and is refused: there is no root above it to pin.</t>
+          </li>
+          <li>
+            <t>The second is a root: self-signed, its signature verifying under its own key, <tt>cA</tt> true, <tt>keyCertSign</tt> set. Its key identifier is computed from its key as <xref target="s-14-1" format="none">§14.1</xref> defines, never read from the certificate, and its fingerprint is the identity. When the verifier already holds a fingerprint for the identity in question — from a pin, or from the issuer key identifier of a card's certificate — the two <strong>MUST</strong> be equal.</t>
+          </li>
+          <li>
+            <t>The first is a leaf: its signature verifies under the root's key, its <tt>authorityKeyIdentifier</tt> equals the root's computed key identifier, <tt>cA</tt> false, <tt>digitalSignature</tt> set.</t>
+          </li>
+          <li>
+            <t>The verifier's clock is not past the root's <tt>notAfter</tt>, and is within the leaf's <tt>notBefore</tt> and <tt>notAfter</tt>; the leaf's <tt>notAfter − notBefore</tt> is at most 398 days; and the leaf's <tt>notAfter</tt> <strong>MUST NOT</strong> be after the root's.</t>
+          </li>
+          <li>
+            <t>The leaf's <tt>subjectAltName</tt> holds exactly one URI, an <tt>https</tt> URL: the endpoint. When the verifier knows which address is in question — the URL it dialed, the endpoint it pinned, the endpoint in the card — the URI <strong>MUST</strong> equal it byte for byte — both are the normal form of <xref target="s-14-1" format="none">§14.1</xref>, so nothing is normalised at comparison time. A mismatch is a refusal, never a warning. A <tt>dNSName</tt> beside the URI <strong>MUST</strong> equal its host, and the address guard of <xref target="s-3" format="none">§3</xref> — no loopback, link-local or private host; never the verifier's own endpoint from a guest — applies before any dial.</t>
+          </li>
+          <li>
+            <t>The leaf's key is then the proven key: the key <tt>sig</tt> is verified under (<xref target="s-13" format="none">§13</xref>), the key a client certificate presents, and the key to seal to.</t>
+          </li>
+        </ol>
+        <t>A verifier never trusts a host, a card, or a provider. It trusts the fingerprint it pinned and the rules above. The rules govern a chain the verifier validates; the key a sender seals its first call to is read from a card, needs no validation, and may belong to an expired leaf (<xref target="s-3" format="none">§3</xref>).</t>
+        <t>Rule 4 reads the root's <tt>notAfter</tt> and <strong>never</strong> its <tt>notBefore</tt>. The <tt>notAfter</tt> is the identity's end: a root without an end date carries <tt>99991231235959Z</tt> and never reaches it, and past an end date its person set, every chain under the root is refused. A leaf cannot outlive its root, and that bound is what ends a pinned leaf with its root in the small form of <xref target="s-13-2" format="none">§13.2</xref>, which is judged against the pinned leaf alone; a pending contact's leaf taken from a card was never validated against a root (<xref target="s-3" format="none">§3</xref>: a card carries none), so there the bound rests on the wallet that issued the leaf. An end date is the person's own sunset for the identity, not a defence: whoever holds the root key can sign another root certificate for the same key with a later <tt>notAfter</tt>, and it carries the same fingerprint. The root's <tt>notBefore</tt> carries no trust, because what identifies the person is the fingerprint of the key and not a date the same key wrote. A verifier therefore <strong>MUST NOT</strong> refuse a chain on the root's <tt>notBefore</tt> — including a root whose <tt>notBefore</tt> is later than the leaf's, which is the ordinary case for a new identity, since <xref target="s-14-1" format="none">§14.1</xref> backdates a first leaf up to an hour for clock skew while the root was made minutes ago. This is a deliberate departure from <xref target="RFC5280" /> path validation, which requires every certificate in a path to be valid at the time of use; it is written down because an implementation that reaches for a general X.509 path validator would refuse chains a conforming HDTP implementation accepts, and a parser differential is a parser differential whichever direction it runs in (<xref target="s-14-1" format="none">§14.1</xref>).</t>
+        <t>The 398-day ceiling is the verifier's rule, not the issuer's setting. How long a leaf lasts, beneath that ceiling, is the person's own decision and a wallet asks them for it (<xref target="s-9-1" format="none">§9.1</xref>); one year is a default, not the answer. The ceiling is different in kind, and an implementation that offered it as a preference would be offering nothing: rule 4 is applied by the <em>receiver</em>, so a longer certificate is not a longer-lived identity but one every conforming contact refuses, and the person would learn that from their contacts rather than from their wallet. It is also the one thing in this protocol that withdraws a host's authority without anybody's cooperation — there is no revocation list and no responder to ask (<xref target="s-11" format="none">§11</xref>), so <xref target="s-9" format="none">§9</xref>'s backstop against a host that will not destroy a key it was asked to destroy is that key's certificate running out, and a newer leaf only outranks the old one with contacts it actually reaches (<xref target="s-14-3" format="none">§14.3</xref>), never shortening the certificate's own life. A ceiling a host's own tenant could raise would remove the guarantee from the person it protects.</t>
+      </section>
+      <section anchor="s-14-3" numbered="true">
+        <name>The newest leaf wins</name>
+        <t>For each pinned identity a verifier keeps the endpoint and the latest leaf it accepted. A leaf whose <tt>notBefore</tt> is earlier than the pinned leaf's is <strong>superseded</strong>: a caller presenting it resolves to no pin and gets the guest tier (<xref target="s-6-1" format="none">§6.1</xref>), a result carrying it is <tt>envelope_invalid</tt>, and nothing is sealed to it. A leaf with a later <tt>notBefore</tt> at the pinned endpoint replaces the pinned one as it passes — a renewal; at another endpoint it is a new address (<xref target="s-5-3" format="none">§5.3</xref>). Equal <tt>notBefore</tt> and equal bytes is the pinned leaf; a verifier <strong>MUST</strong> refuse a leaf with an equal <tt>notBefore</tt> and different bytes.</t>
+        <t>The rule is absolute. A newer leaf from the root takes priority the instant it is seen, whatever the validity of the older one: at that contact the older leaf is finished, however it is used afterwards, and nothing it does is the identity's. There is no grace period, because any delay would be time a compromised leaf keeps speaking. Only the root can produce a leaf with a later <tt>notBefore</tt>, so no host can outrank the person, and a host that has been replaced can outrank nobody who has seen its replacement. What the rule cannot do is reach a contact that has seen nothing new: that contact goes on accepting the old leaf until its <tt>notAfter</tt> — the reason a leaf's validity is short, and the reason <xref target="s-9" format="none">§9</xref> requires a host that has been left to delete the key.</t>
+        <t><strong>A newer leaf arrives on use, and needs no poll.</strong> The residual above is bounded by the leaf's own life rather than by a freshness sweep, and deliberately so: nothing here asks a verifier to go looking. The protocol already delivers a renewal at the moment it matters, which is when two parties actually exchange — a host carries its chain in its first envelope to each contact after a renewal (<xref target="s-13-2" format="none">§13.2</xref>), an envelope sealed to a key the host no longer holds is answered <tt>certificate_renewed</tt> with the current chain (<xref target="s-14-4" format="none">§14.4</xref>), and <tt>get_card</tt> carries the chain at the contact tier (<xref target="s-6-2" format="none">§6.2</xref>). A contact that talks to an identity learns its current leaf by talking to it. A contact that never talks to it has nothing to learn, because it is not calling anyone.</t>
+        <t>What remains: an attacker holding a leaf key stolen from a host can call a contact that has not heard of the renewal, and that contact's pinned leaf <em>is</em> the stolen one, so it is accepted — until that leaf's <tt>notAfter</tt>. This is <xref target="s-14-5" format="none">§14.5</xref>'s second row and it is not new. What bounds it is the leaf's lifetime, which is the person's own choice (<xref target="s-2" format="none">§2</xref>, <xref target="s-14-1" format="none">§14.1</xref>): someone who wants a tighter window over a host they trust less signs a shorter leaf, and the ceiling of <xref target="s-14-2" format="none">§14.2</xref> is the longest that window can ever be. A revocation list would close the case at the cost this protocol declines to pay — a third party that learns who talks to whom, and a responder every conversation depends on reaching.</t>
+        <t><strong>Refresh.</strong> An owner can ask their host to refresh one contact. The host calls that contact's <tt>get_card</tt> (<xref target="s-6-2" format="none">§6.2</xref>), validates the chain it answers to the pinned root at the pinned endpoint (<xref target="s-14-2" format="none">§14.2</xref>), checks that the card's certificate is the chain's leaf, verifies <tt>card_sig</tt> (<xref target="s-3" format="none">§3</xref>), and then takes the leaf by the rule above. A host refreshes only the contact its owner names, when the owner asks. A host <strong>MUST NOT</strong> treat an unanswered or failed refresh as a reason to refuse a contact or to un-pin one: an endpoint that is down, slow, or behind a network the host cannot reach at that moment is not a compromised endpoint, and a rule that turned unreachability into revocation would let any carrier disconnect two people by dropping one request. The pin stands, and the leaf's <tt>notAfter</tt> remains the only deadline that refuses on its own. <tt>notBefore</tt> orders the leaves: the root signs it, and the wallet keeps it increasing across the leaves it issues (<xref target="s-14-1" format="none">§14.1</xref>).</t>
+      </section>
+      <section anchor="s-14-4" numbered="true">
+        <name>certificate_renewed</name>
+        <t>An endpoint <strong>MUST</strong> keep the key identifiers of every leaf it has held for an identity it still serves — fingerprints, never keys past their <tt>notAfter</tt>. An envelope whose <tt>kid</tt> names one of them and no key it still holds is answered, in plaintext, with <tt>certificate_renewed</tt> and data <tt>{"chain": [leaf, root]}</tt>: the identity's current chain at this endpoint. The caller validates it (<xref target="s-14-2" format="none">§14.2</xref>) against the root it holds and the address it dialed, updates its pin, and re-seals. A <tt>kid</tt> the endpoint never held is <tt>envelope_invalid</tt> with nothing attached — which is also what an identity that has left gets at its old address, because a host that has been left keeps nothing (<xref target="s-9" format="none">§9</xref>). The answer proves nothing by itself; only the chain's validation does, and a forged one fails rule 2. A caller <strong>MUST</strong> follow <tt>certificate_renewed</tt> at most once per call, and only when the chain it carries is newer than or equal to its pin (<xref target="s-14-3" format="none">§14.3</xref>): an older chain, a chain to another root, or a chain naming another address is discarded and the call fails as it would have. A <tt>kid</tt> this endpoint holds for a <em>different</em> identity is <tt>envelope_invalid</tt>, never opened and never answered with a chain, so that on a provider serving many identities from one origin no identity's key answers at another's path.</t>
+      </section>
+      <section anchor="s-14-5" numbered="true">
+        <name>Compromise cases</name>
+        <t>What an attacker can hold, what stops each, and what each still costs. Every row names rules that live elsewhere in this document; the table is the checklist, not a new mechanism.</t>
+        <table>
+          <thead>
+            <tr>
+              <th>The attacker holds</th>
+              <th>What stops it</th>
+              <th>What remains</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>The root</strong>, from a stolen and opened wallet record or backup file</td>
+              <td>Nothing cryptographic, by decision: whoever holds the root is the person. What makes the theft hard is the passphrase and memory-hard derivation, the hardware wrap, the wallet's own window, and the deliberate act asked again for a new endpoint (<xref target="s-9" format="none">§9</xref>). What lets contacts notice a move the person never made is <tt>ask</tt> and the event shown under <tt>auto</tt> (<xref target="s-5-3" format="none">§5.3</xref>). When two parties hold the root, no rule can settle it — the newest leaf wins for whoever issued last (<xref target="s-14-3" format="none">§14.3</xref>), so a root held by two parties is abandoned — and what prevents it is a root no stored copy holds: one generated in a hardware key, which has no copy, or one derived from a passkey (<xref target="s-2-1" format="none">§2.1</xref>), whose only stored copy is the backup file the person keeps (<xref target="s-9" format="none">§9</xref>)</td>
+              <td>a new identity, re-shared over human channels; the wallet's contact book is the list to call</td>
+            </tr>
+            <tr>
+              <td><strong>A leaf key</strong>, from a host</td>
+              <td>The key speaks only from its one address and can neither issue nor move; a renewal with a fresh key outranks it with every contact it reaches (<xref target="s-14-3" format="none">§14.3</xref>); a leaf expires within the span the person chose, at most 398 days, which is the bound on the whole case and the reason to choose it deliberately (<xref target="s-2" format="none">§2</xref>)</td>
+              <td>contacts that exchange nothing until then; ciphertext recorded to that key (<xref target="s-13-5" format="none">§13.5</xref>)</td>
+            </tr>
+            <tr>
+              <td><strong>The current host</strong> itself, rogue</td>
+              <td>As every hosted service: bounded to one address and one date by the leaf, unable to change either, and answerable to the wallet's contact book and the export the person can take anywhere</td>
+              <td>what it does while it serves — reads, sends, refuses to renew — shows only in its audit log and in silence</td>
+            </tr>
+            <tr>
+              <td><strong>A former host's leaf</strong>, still valid after a move</td>
+              <td>Newest leaf wins with every contact reached; the new host calls <tt>update_contact</tt> at every contact before the old host is told; the 30 days a receiver keeps a removed root defeat a host that calls <tt>remove_contact</tt> at every contact as it leaves (<xref target="s-5-3" format="none">§5.3</xref>); a later holder of the old address (which a host frees 24 hours after the identity leaves it) that is another root is never auto-accepted by a contact that pinned the address for this one (<xref target="s-5" format="none">§5</xref>); the duty to delete, audited (<xref target="s-9" format="none">§9</xref>)</td>
+              <td>contacts the new host never reached, until the leaf expires</td>
+            </tr>
+            <tr>
+              <td><strong>The sign-up page</strong>, keeping the root it made</td>
+              <td>The ceremony runs where the page cannot read, open-source and integrity-pinned (<xref target="s-9" format="none">§9</xref>); a page that derives its root (<xref target="s-2-1" format="none">§2.1</xref>) never has one to keep and holds the key only in a handle it cannot read back, for one signing; a person who will not trust it brings a wallet</td>
+              <td>the same trust as any web wallet, for the seconds it signs</td>
+            </tr>
+            <tr>
+              <td><strong>A CSR</strong> for an address of the attacker's choosing</td>
+              <td>The wallet shows the endpoint, the asking origin, and whether the host is new; verifies proof of possession; demands the passphrase for a new endpoint (<xref target="s-9" format="none">§9</xref>)</td>
+              <td>a person who signs what they did not read</td>
+            </tr>
+            <tr>
+              <td><strong>The wire</strong>, as a carrier or edge</td>
+              <td>Sealing; the sender inside the ciphertext (<xref target="s-13-1" format="none">§13.1</xref>)</td>
+              <td>messages tied to one recipient leaf for its life; no forward secrecy; nothing post-quantum yet (<xref target="s-13-5" format="none">§13.5</xref>)</td>
+            </tr>
+            <tr>
+              <td><strong>A certificate</strong> that reads one way to one parser and another to the next</td>
+              <td>The exact profile and strict DER of <xref target="s-14-1" format="none">§14.1</xref>: nothing unlisted, nothing duplicated, nothing trailing, the declared algorithm the issuer key's own</td>
+              <td>nothing</td>
+            </tr>
+            <tr>
+              <td><strong>A card altered in transit</strong> so that its leaf is the same certificate in other bytes — an ECDSA signature swapped for its twin — pinning a leaf the real host can never match, where reading the fingerprint aloud (<xref target="s-3" format="none">§3</xref>) finds nothing wrong</td>
+              <td><xref target="s-14-1" format="none">§14.1</xref> admits one twin only, the low-S one, and refuses the other at card intake; Ed25519 signatures have no twin under strict verification</td>
+              <td>nothing: the altered card is refused, which its sender notices</td>
+            </tr>
+            <tr>
+              <td><strong>A forged or replayed <tt>certificate_renewed</tt></strong></td>
+              <td>Validation to the caller's own pin, the newest-leaf rule, the dialed address, one follow per call (<xref target="s-14-4" format="none">§14.4</xref>)</td>
+              <td>nothing</td>
+            </tr>
+            <tr>
+              <td><strong>A card</strong> naming a hostile, internal, or borrowed address</td>
+              <td>The address guard at intake and before every dial (<xref target="s-3" format="none">§3</xref>, <xref target="s-14-2" format="none">§14.2</xref>); a guest's endpoint never equals the receiver's own; a guest at an address that belongs or lately belonged to a pinned contact is never auto-accepted and is shown beside that contact's name (<xref target="s-5" format="none">§5</xref>)</td>
+              <td>a person who approves a stranger whose card wears a friend's name at a fresh address</td>
+            </tr>
+            <tr>
+              <td><strong>Free roots</strong>, flooding <tt>request_contact</tt>, or guessed fingerprints in the small form</td>
+              <td>Two guest tools, rate-limited by address and root (<xref target="s-12" format="none">§12</xref>); human approval; invites with expiry and uses. A guessed fingerprint still needs that leaf's key to sign, gets <tt>chain_required</tt> whatever it guessed, moves no state, and spends the source's guest budget</td>
+              <td>a flood still costs the receiver the work of refusing it</td>
+            </tr>
+            <tr>
+              <td><strong>A planted row</strong>, in an export from a former host</td>
+              <td>No key enters, and a file carrying anything unexpected is refused whole (<xref target="s-9-2" format="none">§9.2</xref>); the person sees every contact before one is written; an imported leaf never replaces a pin the host validated itself; the import ends with a new leaf from the person's wallet (<xref target="s-9-2" format="none">§9.2</xref>)</td>
+              <td>a row the person did not notice in the review, recognised as a contact until they remove it</td>
+            </tr>
+            <tr>
+              <td><strong>An unlocked wallet</strong>, driven by a page</td>
+              <td>Signing only from the wallet's own window after a click; a deliberate act again for a new endpoint (<xref target="s-9" format="none">§9</xref>); the leaf key signs nothing but its four structures (<xref target="s-13-5" format="none">§13.5</xref>), and a root proves possession over bytes that can never be a certificate (<xref target="s-2-2" format="none">§2.2</xref>)</td>
+              <td>a renewal for the same endpoint, which changes nothing a contact sees</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+    </section>
+    <section anchor="privacy" numbered="true">
+      <name>Privacy Considerations</name>
+      <t>Stable root fingerprints can correlate an identity across renewed certificates and hosting moves. Contact cards and invitation links should be shared only through an appropriate channel. The envelope does not hide timing, length or the recipient key from terminating edges. The security and metadata limits are described in Sections 11 and 13.5.</t>
+    </section>
+    <section anchor="iana" numbered="true">
+      <name>IANA Considerations</name>
+      <t>This document makes no request of IANA. Review of the vCard extension properties and error identifiers remains a pre-submission task; no identifier is represented as registered by this draft.</t>
+    </section>
+  </middle>
+  <back>
+    <references>
+      <name>Normative References</name>
+      <reference anchor="RFC2119" target="https://www.rfc-editor.org/info/rfc2119">
+        <front>
+          <title>Key words for use in RFCs to Indicate Requirement Levels</title>
+          <author initials="S." surname="Bradner" />
+          <date year="1997" />
+        </front>
+        <seriesInfo name="RFC" value="2119" />
+        <seriesInfo name="DOI" value="10.17487/RFC2119" />
+      </reference>
+      <reference anchor="RFC2986" target="https://www.rfc-editor.org/info/rfc2986">
+        <front>
+          <title>PKCS #10: Certification Request Syntax Specification Version 1.7</title>
+          <author initials="M." surname="Nystrom" />
+          <author initials="B." surname="Kaliski" />
+          <date year="2000" />
+        </front>
+        <seriesInfo name="RFC" value="2986" />
+        <seriesInfo name="DOI" value="10.17487/RFC2986" />
+      </reference>
+      <reference anchor="RFC3339" target="https://www.rfc-editor.org/info/rfc3339">
+        <front>
+          <title>Date and Time on the Internet: Timestamps</title>
+          <author initials="G." surname="Klyne" />
+          <author initials="C." surname="Newman" />
+          <date year="2002" />
+        </front>
+        <seriesInfo name="RFC" value="3339" />
+        <seriesInfo name="DOI" value="10.17487/RFC3339" />
+      </reference>
+      <reference anchor="RFC3986" target="https://www.rfc-editor.org/info/rfc3986">
+        <front>
+          <title>Uniform Resource Identifier (URI): Generic Syntax</title>
+          <author initials="T." surname="Berners-Lee" />
+          <author initials="R." surname="Fielding" />
+          <author initials="L." surname="Masinter" />
+          <date year="2005" />
+        </front>
+        <seriesInfo name="RFC" value="3986" />
+        <seriesInfo name="DOI" value="10.17487/RFC3986" />
+      </reference>
+      <reference anchor="RFC4180" target="https://www.rfc-editor.org/info/rfc4180">
+        <front>
+          <title>Common Format and MIME Type for Comma-Separated Values (CSV) Files</title>
+          <author initials="Y." surname="Shafranovich" />
+          <date year="2005" />
+        </front>
+        <seriesInfo name="RFC" value="4180" />
+        <seriesInfo name="DOI" value="10.17487/RFC4180" />
+      </reference>
+      <reference anchor="RFC4648" target="https://www.rfc-editor.org/info/rfc4648">
+        <front>
+          <title>The Base16, Base32, and Base64 Data Encodings</title>
+          <author initials="S." surname="Josefsson" />
+          <date year="2006" />
+        </front>
+        <seriesInfo name="RFC" value="4648" />
+        <seriesInfo name="DOI" value="10.17487/RFC4648" />
+      </reference>
+      <reference anchor="RFC5280" target="https://www.rfc-editor.org/info/rfc5280">
+        <front>
+          <title>Internet X.509 Public Key Infrastructure Certificate and Certificate Revocation List (CRL) Profile</title>
+          <author initials="D." surname="Cooper" />
+          <author initials="S." surname="Santesson" />
+          <author initials="S." surname="Farrell" />
+          <author initials="S." surname="Boeyen" />
+          <author initials="R." surname="Housley" />
+          <author initials="W." surname="Polk" />
+          <date year="2008" />
+        </front>
+        <seriesInfo name="RFC" value="5280" />
+        <seriesInfo name="DOI" value="10.17487/RFC5280" />
+      </reference>
+      <reference anchor="RFC5480" target="https://www.rfc-editor.org/info/rfc5480">
+        <front>
+          <title>Elliptic Curve Cryptography Subject Public Key Information</title>
+          <author initials="S." surname="Turner" />
+          <author initials="D." surname="Brown" />
+          <author initials="K." surname="Yiu" />
+          <author initials="R." surname="Housley" />
+          <author initials="T." surname="Polk" />
+          <date year="2009" />
+        </front>
+        <seriesInfo name="RFC" value="5480" />
+        <seriesInfo name="DOI" value="10.17487/RFC5480" />
+      </reference>
+      <reference anchor="RFC5545" target="https://www.rfc-editor.org/info/rfc5545">
+        <front>
+          <title>Internet Calendaring and Scheduling Core Object Specification (iCalendar)</title>
+          <author initials="B." surname="Desruisseaux" />
+          <date year="2009" />
+        </front>
+        <seriesInfo name="RFC" value="5545" />
+        <seriesInfo name="DOI" value="10.17487/RFC5545" />
+      </reference>
+      <reference anchor="RFC5869" target="https://www.rfc-editor.org/info/rfc5869">
+        <front>
+          <title>HMAC-based Extract-and-Expand Key Derivation Function (HKDF)</title>
+          <author initials="H." surname="Krawczyk" />
+          <author initials="P." surname="Eronen" />
+          <date year="2010" />
+        </front>
+        <seriesInfo name="RFC" value="5869" />
+        <seriesInfo name="DOI" value="10.17487/RFC5869" />
+      </reference>
+      <reference anchor="RFC6350" target="https://www.rfc-editor.org/info/rfc6350">
+        <front>
+          <title>vCard Format Specification</title>
+          <author initials="S." surname="Perreault" />
+          <date year="2011" />
+        </front>
+        <seriesInfo name="RFC" value="6350" />
+        <seriesInfo name="DOI" value="10.17487/RFC6350" />
+      </reference>
+      <reference anchor="RFC7748" target="https://www.rfc-editor.org/info/rfc7748">
+        <front>
+          <title>Elliptic Curves for Security</title>
+          <author initials="A." surname="Langley" />
+          <author initials="M." surname="Hamburg" />
+          <author initials="S." surname="Turner" />
+          <date year="2016" />
+        </front>
+        <seriesInfo name="RFC" value="7748" />
+        <seriesInfo name="DOI" value="10.17487/RFC7748" />
+      </reference>
+      <reference anchor="RFC8032" target="https://www.rfc-editor.org/info/rfc8032">
+        <front>
+          <title>Edwards-Curve Digital Signature Algorithm (EdDSA)</title>
+          <author initials="S." surname="Josefsson" />
+          <author initials="I." surname="Liusvaara" />
+          <date year="2017" />
+        </front>
+        <seriesInfo name="RFC" value="8032" />
+        <seriesInfo name="DOI" value="10.17487/RFC8032" />
+      </reference>
+      <reference anchor="RFC8174" target="https://www.rfc-editor.org/info/rfc8174">
+        <front>
+          <title>Ambiguity of Uppercase vs Lowercase in RFC 2119 Key Words</title>
+          <author initials="B." surname="Leiba" />
+          <date year="2017" />
+        </front>
+        <seriesInfo name="RFC" value="8174" />
+        <seriesInfo name="DOI" value="10.17487/RFC8174" />
+      </reference>
+      <reference anchor="RFC8410" target="https://www.rfc-editor.org/info/rfc8410">
+        <front>
+          <title>Algorithm Identifiers for Ed25519, Ed448, X25519, and X448 for Use in the Internet X.509 Public Key Infrastructure</title>
+          <author initials="S." surname="Josefsson" />
+          <author initials="J." surname="Schaad" />
+          <date year="2018" />
+        </front>
+        <seriesInfo name="RFC" value="8410" />
+        <seriesInfo name="DOI" value="10.17487/RFC8410" />
+      </reference>
+      <reference anchor="RFC8446" target="https://www.rfc-editor.org/info/rfc8446">
+        <front>
+          <title>The Transport Layer Security (TLS) Protocol Version 1.3</title>
+          <author initials="E." surname="Rescorla" />
+          <date year="2018" />
+        </front>
+        <seriesInfo name="RFC" value="8446" />
+        <seriesInfo name="DOI" value="10.17487/RFC8446" />
+      </reference>
+      <reference anchor="RFC8785" target="https://www.rfc-editor.org/info/rfc8785">
+        <front>
+          <title>JSON Canonicalization Scheme (JCS)</title>
+          <author initials="A." surname="Rundgren" />
+          <author initials="B." surname="Jordan" />
+          <author initials="S." surname="Erdtman" />
+          <date year="2020" />
+        </front>
+        <seriesInfo name="RFC" value="8785" />
+        <seriesInfo name="DOI" value="10.17487/RFC8785" />
+      </reference>
+      <reference anchor="RFC9180" target="https://www.rfc-editor.org/info/rfc9180">
+        <front>
+          <title>Hybrid Public Key Encryption</title>
+          <author initials="R." surname="Barnes" />
+          <author initials="K." surname="Bhargavan" />
+          <author initials="B." surname="Lipp" />
+          <author initials="C." surname="Wood" />
+          <date year="2022" />
+        </front>
+        <seriesInfo name="RFC" value="9180" />
+        <seriesInfo name="DOI" value="10.17487/RFC9180" />
+      </reference>
+      <reference anchor="MCP" target="https://modelcontextprotocol.io/specification/">
+        <front>
+          <title>Model Context Protocol Specification</title>
+          <author>
+            <organization>Model Context Protocol</organization>
+          </author>
+          <date />
+        </front>
+      </reference>
+    </references>
+    <section anchor="appendix-a" numbered="true">
+      <name>Worked examples</name>
+      <t>The examples are JSON-RPC messages as they cross the wire, each sent over HTTPS with the caller's chain as its TLS client certificate (<xref target="s-2" format="none">§2</xref>), except the sealed call at the end. Certificates, signatures and envelope members are shortened with <tt>…</tt>; <xref target="appendix-b" format="none">Appendix B</xref> holds them whole, and Alina's card is its <tt>signed_card</tt>. Where the MCP revision in use requires them, a result also carries <tt>resultType</tt> and <tt>_meta</tt>; they are left out here.</t>
+      <t><strong>Listing tools, as a guest.</strong> The caller's root is pinned nowhere, so the guest tier answers (<xref target="s-6-1" format="none">§6.1</xref>). The card of this host asks for sealing, so <tt>sealed_call</tt> is listed.</t>
+      <sourcecode type="json">
+{ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }
+</sourcecode>
+      <sourcecode type="json">
+{ "jsonrpc": "2.0", "id": 1, "result": { "tools": [
+    { "name": "redeem_invite", "inputSchema": { "type": "object" } },
+    { "name": "request_contact", "inputSchema": { "type": "object" } },
+    { "name": "sealed_call", "inputSchema": { "type": "object",
+        "required": ["protected", "enc", "ct", "sig"],
+        "properties": { "protected": { "type": "string" }, "enc": { "type": "string" },
+                        "ct": { "type": "string" }, "sig": { "type": "string" } },
+        "additionalProperties": false } } ] } }
+</sourcecode>
+      <t><strong>Redeeming an invite.</strong> Bharat's agent redeems Alina's invite (<xref target="s-4" format="none">§4</xref>, <xref target="s-5-1" format="none">§5.1</xref>). The invite does not auto-accept, so the answer is <tt>pending</tt>, with Alina's signed card and chain.</t>
+      <sourcecode type="json">
+{ "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
+    "name": "redeem_invite",
+    "arguments": {
+      "token": "3f9c2a7b51e04d8c9a6f0b2e7d1c4a85",
+      "card": "BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Bharat Mehta\r\nX-HDTP-VERSION:1\r\nX-HDTP-CERT:MIIB…\r\nX-HDTP-SEAL:required\r\nEND:VCARD\r\n"
+    } } }
+</sourcecode>
+      <sourcecode type="json">
+{ "jsonrpc": "2.0", "id": 2, "result": { "content": [ { "type": "text",
+    "text": "{\"status\":\"pending\",\"card\":\"BEGIN:VCARD\\r\\nVERSION:4.0\\r\\nFN:Alina Rao\\r\\nX-HDTP-VERSION:1\\r\\nX-HDTP-CERT:MIIBuTCCAW…\\r\\nX-HDTP-SEAL:required\\r\\nEND:VCARD\\r\\n\",\"card_sig\":\"hoqEtTzpoQOTFZ6x…\",\"chain\":[\"MIIBuTCCAW…\",\"MIIBMTCB5K…\"]}" } ] } }
+</sourcecode>
+      <t>Before it pins anything, Bharat's agent validates the chain (<xref target="s-14-2" format="none">§14.2</xref>) — the root's fingerprint equals the issuer key identifier of the card's certificate, the leaf is the card's <tt>X-HDTP-CERT</tt>, and the leaf names the endpoint it will call from now on — and verifies <tt>card_sig</tt> (<xref target="s-3" format="none">§3</xref>).</t>
+      <t><strong>A message.</strong> Alina's agent writes to Bharat's server; Bharat has granted <tt>message.text</tt> (<xref target="s-8" format="none">§8</xref>).</t>
+      <sourcecode type="json">
+{ "jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {
+    "name": "send_message",
+    "arguments": {
+      "msg_id": "b2f6b7f0-3f0a-4d55-9f6e-2a1c9d4e8a11",
+      "thread_id": "0f6e2c1a-7d4b-4f0e-9a51-3c2b8d9e4f10",
+      "topic": "Coffee catch-up",
+      "text": "Alina's assistant here. Alina would like 45 minutes with Bharat next week, mornings, Koregaon Park. What works?",
+      "sender": "agent"
+    } } }
+</sourcecode>
+      <sourcecode type="json">
+{ "jsonrpc": "2.0", "id": 7, "result": { "content": [ { "type": "text",
+    "text": "{\"thread_id\":\"0f6e2c1a-7d4b-4f0e-9a51-3c2b8d9e4f10\",\"status\":\"delivered\"}" } ] } }
+</sourcecode>
+      <t><strong>A refusal.</strong> Bharat has not granted <tt>message.media</tt>, so <tt>send_media</tt> is not in Alina's <tt>tools/list</tt>, and a call to it is refused (<xref target="s-6-2" format="none">§6.2</xref>).</t>
+      <sourcecode type="json">
+{ "jsonrpc": "2.0", "id": 8, "result": { "isError": true, "content": [ { "type": "text",
+    "text": "{\"code\":\"permission_denied\"}" } ] } }
+</sourcecode>
+      <t><strong>A spent budget.</strong> The per-contact budget holds no call; one refills in 3 seconds (<xref target="s-12" format="none">§12</xref>).</t>
+      <sourcecode type="json">
+{ "jsonrpc": "2.0", "id": 9, "result": { "isError": true, "content": [ { "type": "text",
+    "text": "{\"code\":\"rate_limited\",\"retry_after\":3}" } ] } }
+</sourcecode>
+      <t><strong>A sealed call.</strong> <xref target="appendix-b" format="none">Appendix B</xref>'s <tt>alina-to-bharat</tt>: the same kind of <tt>send_message</tt>, sealed to Bharat's leaf key because a terminating edge sits in front of his server (<xref target="s-13" format="none">§13</xref>). The arguments of <tt>sealed_call</tt> are the envelope's four members:</t>
+      <sourcecode type="json">
+{ "jsonrpc": "2.0", "id": 10, "method": "tools/call", "params": {
+    "name": "sealed_call",
+    "arguments": { "protected": "eyJjdHkiOiJhcHBsaWNhdGlv…", "enc": "BDtCX1LmUSqSnb_0…",
+                   "ct": "kCRX1NHxkygGve7H…", "sig": "FALrKT-0zNjr4vwA…" } } }
+</sourcecode>
+      <t><tt>protected</tt> decodes to the header, and <tt>ct</tt> opens to the plaintext call, which carries Alina's chain because Bharat has not seen her leaf (<xref target="s-13-2" format="none">§13.2</xref>):</t>
+      <sourcecode type="json">
+{"cty":"application/hdtp-call+json","exp":1789301400,"kid":"sha256:zCJ2MAykJsOSW0BAAOFRDSisojCaqSSnI_A7-XQtOXE","msg_id":"vec-v1-alina-to-bharat","suite":"HDTP-SEAL-P256","ts":1789300800,"v":1}
+</sourcecode>
+      <sourcecode type="json">
+{"method":"tools/call","params":{"name":"send_message","arguments":{"msg_id":"vec-1","text":"hello from the HDTP test vectors"}},"chain":["MIIBuTCCAW…","MIIBMTCB5K…"]}
+</sourcecode>
+      <t>The answer is a tool result whose text is an envelope of the same four members, sealed back to Alina's leaf key; it opens to <tt>{"result": …, "leaf": "sha256:…"}</tt>, the inner tool result beside the fingerprint of Bharat's leaf, which Alina already holds.</t>
+      <t><strong>A renewed key.</strong> An envelope sealed to a leaf key the host has since replaced is answered in plaintext with the current chain (<xref target="s-14-4" format="none">§14.4</xref>); the caller validates it against its pin and seals again.</t>
+      <sourcecode type="json">
+{ "jsonrpc": "2.0", "id": 11, "result": { "isError": true, "content": [ { "type": "text",
+    "text": "{\"code\":\"certificate_renewed\",\"data\":{\"chain\":[\"MIIBuTCCAW…\",\"MIIBMTCB5K…\"]}}" } ] } }
+</sourcecode>
+      <t><strong>The calendar example.</strong> With <tt>calendar.availability</tt> and <tt>calendar.book</tt> granted (<xref target="s-6-2" format="none">§6.2</xref>, <xref target="s-8" format="none">§8</xref>), availability and a booking — the arguments, and then the text of each result:</t>
+      <sourcecode type="json">
+{ "name": "check_availability",
+  "arguments": { "window": { "from": "2026-08-24T00:00:00+05:30", "to": "2026-08-29T23:59:59+05:30", "tz": "Asia/Kolkata" },
+                 "duration_min": 45 } }
+</sourcecode>
+      <sourcecode type="json">
+{ "slots": [ { "start": "2026-08-25T10:00:00+05:30", "end": "2026-08-25T10:45:00+05:30", "tz": "Asia/Kolkata" } ] }
+</sourcecode>
+      <sourcecode type="json">
+{ "name": "book_slot",
+  "arguments": { "msg_id": "5d0c7e21-9b4a-4f3e-8c1d-2a6b7e9f0c13",
+                 "slot": { "start": "2026-08-25T10:00:00+05:30", "end": "2026-08-25T10:45:00+05:30", "tz": "Asia/Kolkata" },
+                 "subject": "Coffee catch-up", "thread_id": "0f6e2c1a-7d4b-4f0e-9a51-3c2b8d9e4f10" } }
+</sourcecode>
+      <sourcecode type="json">
+{ "booking_id": "bk_91h2", "ics": "BEGIN:VCALENDAR\r\n…\r\nEND:VCALENDAR\r\n" }
+</sourcecode>
+    </section>
+    <section anchor="appendix-b" numbered="true">
+      <name>Test vectors</name>
+      <t><strong>The vectors.</strong> Generated by <tt>vectors/gen.mjs</tt> in this repository — every key derives from a label, so the certificates and the Ed25519 signatures reproduce byte for byte, and ECDSA signatures are one valid signature — and proven against this document by <tt>vectors/check.mjs</tt>. Eleven certificates to the <xref target="s-14-1" format="none">§14.1</xref> profile (three roots, one of them with an end date its person chose; two valid leaves, an expired leaf, a 404-day leaf and a successor leaf under a fresh key; and three leaves under the root with an end date, one ending before it, one ending the second it does and one outliving it) and four that exist to be refused, each marked <tt>refused</tt> (the twin of an ECDSA signature, a validity date that is not a date, an issuer key identifier that is not 32 bytes, a root whose end date is before its start); twenty chain cases, each refusal naming the <xref target="s-14-2" format="none">§14.2</xref> rule it fails, and the ones about a root's end date naming the reason too; four <xref target="s-14-3" format="none">§14.3</xref> comparisons; three <tt>certificate_renewed</tt> answers, two of them discarded; and three <tt>v: 1</tt> envelopes with a header of <tt>v</tt>, <tt>suite</tt>, <tt>kid</tt>, <tt>msg_id</tt>, <tt>ts</tt>, <tt>exp</tt> and <tt>cty</tt>: two, one each way, in the full form with the sender's chain inside the plaintext, and one in the small form of <xref target="s-13-2" format="none">§13.2</xref> that names the sender's leaf by fingerprint. To pass the envelopes: open <tt>ct</tt> with the recipient leaf key (<tt>leaf_keys_pkcs8_hex</tt>) and the <xref target="s-13" format="none">§13</xref> parameters (AAD = decoded <tt>protected</tt>, info = <tt>HDTP-SEAL-v1</tt>), compare against <tt>plaintext_hex</tt>, then either validate the <tt>chain</tt> in the plaintext and verify <tt>sig</tt> under its leaf key, or, for the small form, verify <tt>sig</tt> under the key of the leaf the fingerprint names — <tt>leaf_a</tt>, which a receiver holding Alina as a contact already has — over the decoded <tt>protected‖enc‖ct</tt>. <tt>signed_card</tt> is the card <tt>leaf_a</tt>'s host serves and its <tt>card_sig</tt> (<xref target="s-3" format="none">§3</xref>): verify the signature under <tt>leaf_a</tt>'s key over the card text's UTF-8 bytes. The root private keys are not in the vectors, because a verifier never needs one; the leaf keys are, so the envelopes open. The <tt>derivation</tt> block (<xref target="s-2-1" format="none">§2.1</xref>) is the one place a root's seed appears, and it belongs to a throwaway identity that exists in no certificate here: a derivation vector without its seed could only say <em>wrong</em>, never which of the two steps was wrong, and the two steps are exactly what an implementation gets wrong. It gives, for one PRF output, the seed each <tt>info</tt> string produces and — for <tt>hdtp/root/1</tt> — the Ed25519 key and the identity that seed is. The three seeds must come out unrelated; a port that dropped <tt>info</tt> from the expand step would reproduce nothing else in this block.</t>
+      <t>The full JSON corpus is available in the <eref target="https://github.com/humandelegatedtrustprotocol/hdtp-spec/blob/628ca3240697c1a49612143a8cd424beb347b8db/docs/specification/1.0/appendix-b-test-vectors.md">released Appendix B source</eref>. The SHA-256 digest below covers the JSON fence body, excluding the fences and the final newline.</t>
+      <artwork>
+3d98433287fb02d0062bd6706a3f4b315f94ef59d72e2192be101fff8ed3acb6
+</artwork>
+      <t><em>End of HDTP.</em></t>
+    </section>
+  </back>
+</rfc>
