@@ -39,7 +39,7 @@ IETF_OUT ?= dist/ietf
 ietf: ## compile RFCXML from VERSION (default: newest released directory) at REF
 	python3 ietf/build.py --ref "$(REF)" --out "$(IETF_OUT)" $(if $(VERSION),--version "$(VERSION)")
 
-ietf-check: ietf ## build RFCXML, then verify it is reproducible and its references resolve
+ietf-check: ietf ## verify reproducibility and source attribution, then render the draft to text and HTML
 	python3 ietf/build.py --check --ref "$(REF)" --out "$(IETF_OUT)" $(if $(VERSION),--version "$(VERSION)")
 
 formats: ## build PDF, web HTML and RFCXML from one committed source

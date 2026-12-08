@@ -24,10 +24,14 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y pandoc
+      - name: Install the RFCXML renderer
+        run: pipx install xml2rfc==3.35.0
       - name: Install the existing document build dependencies
         run: npm ci
       - name: Verify the shared bibliography contract
         run: node --test site/spec-source.test.mjs
+      - name: Test RFCXML template edits
+        run: python3 -B -m unittest discover -s ietf -p 'test_*.py'
       - name: Build PDF, web HTML and RFCXML from the checked-out commit
         run: make formats
       - name: Save the review draft

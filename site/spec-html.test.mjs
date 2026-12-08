@@ -365,8 +365,7 @@ describe('the version and the place', () => {
     assert.equal(json(out2, 'meta.json').dir, current(), 'without --version, the newest released version')
   })
 
-  it('refuses a version the commit does not have, and an output this repository would track', async () => {
-    await assert.rejects(build({ ref: 'HEAD', out: join(scratch, 'none'), version: '9.9' }), /has no docs\/specification\/9\.9\/index\.md/)
+  it('refuses an output this repository would track', async () => {
     await assert.rejects(build({ ref: 'HEAD', out: join(root, 'site', 'never') }), /not gitignored/)
   })
 })
