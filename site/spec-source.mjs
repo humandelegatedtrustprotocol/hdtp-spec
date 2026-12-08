@@ -115,11 +115,13 @@ export function loadSpecBundleAt(ref, version, base = root) {
   const commit = git('rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`).trim()
   const dir = version ?? currentAt(commit, base)
   if (!NUMBERED.test(dir) && dir !== 'draft') throw new Error(`Invalid spec directory: ${dir}`)
-  const hasReferences = (at) => git('ls-tree', '--name-only', at, '--', REFERENCES).trim() === REFERENCES
+  const hasPath = (at, path) => git('ls-tree', '--name-only', at, '--', path).trim() === path
+  const index = `${SPEC_DIR}/${dir}/index.md`
+  if (!hasPath(commit, index)) throw new Error(`${ref} has no ${index}`)
   // A historical tag can select the protocol bytes exactly while using the
   // checked-out build revision's committed bibliography. Never read uncommitted data.
-  const referenceRef = hasReferences(commit) ? commit
-    : (base === root && hasReferences('HEAD')) ? git('rev-parse', 'HEAD').trim() : null
+  const referenceRef = hasPath(commit, REFERENCES) ? commit
+    : (base === root && hasPath('HEAD', REFERENCES)) ? git('rev-parse', 'HEAD').trim() : null
   const bibliography = referenceRef ? git('show', `${referenceRef}:${REFERENCES}`) : ''
   return { commit, dir, files: readSpecFilesAt(commit, dir, base), referenceRef,
     bibliography, references: parseReferences(bibliography) }

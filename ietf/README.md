@@ -1,15 +1,26 @@
 # HDTP IETF build
 
 Edit HDTP only in [the canonical specification](../docs/specification/). This
-directory contains only RFCXML conversion tooling, not a second spec. Section
-text and order come from the same committed Markdown and index used by the PDF
+directory contains RFCXML conversion tooling and an Internet-Draft template.
+Protocol section text and order come from the same committed Markdown and index used by the PDF
 and web renderers. All three read the same [Markdown bibliography](../docs/specification/references.md). Protocol changes still go through the existing
 specification process.
+
+## Edit the draft layout
+
+Use [draft.xml](draft.xml) to edit the title, abstract, or draft-specific
+sections. Add or reorder standard RFCXML `<section>` elements there. Each
+section anchor must be unique. The `<spec-*/>` slots insert the introduction, source attribution, protocol
+body, bibliography, and appendices. Keep one of each slot. The builder
+fills the draft name, version, and date placeholders. Write a literal dollar
+sign as `$$` in the template.
 
 ## Generate a review artifact
 
 From the repository root, with Git, Node.js, Python 3.10+, and Pandoc 3.
-For PDF and web HTML, run `npm ci` first to install the existing render tools.
+Install the renderer for `make ietf-check` with `pipx install xml2rfc==3.35.0`.
+The check compares the XML, verifies the source attribution, and uses xml2rfc
+to generate plain text and HTML offline. For PDF and web HTML, run `npm ci` first.
 
 ```sh
 make ietf-check                # newest released directory as of HEAD

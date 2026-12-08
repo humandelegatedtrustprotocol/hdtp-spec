@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 import subprocess
+from string import Template
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -13,7 +14,6 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 DRAFT = "draft-agrawal-hdtp-00"
 BLOB_URL = "https://github.com/humandelegatedtrustprotocol/hdtp-spec/blob/"
-VERSION_LINE = re.compile(r"^\*\*Version (\d+\.\d+\.\d+) · \d{4}-\d{2}-\d{2}\*\*$", re.M)
 # BCP 14 is boilerplate. Other citations are resolved to these reference anchors.
 RFC = re.compile(r"\bRFC[ \u00a0-]?([0-9]{4})\b")
 SEC = re.compile(r"§\s*([0-9]+(?:\.[0-9]+)*)[a-z]?")
@@ -28,17 +28,10 @@ def load_spec(ref, version):
     if version is not None and not re.fullmatch(r"\d+\.\d+", version):
         raise ValueError("--version must name a released X.Y directory")
     data = json.loads(subprocess.check_output(
-        ["node", "--input-type=module", "-e", """
-         import { loadSpecBundleAt } from './site/spec-source.mjs'
-         const [ref, selected] = process.argv.slice(1)
-         console.log(JSON.stringify(loadSpecBundleAt(ref, selected || undefined)))
-        """, "--", ref, version or ""], cwd=REPO))
-    match = VERSION_LINE.search(data["files"][0]["markdown"])
-    if not match or match[1].rsplit(".", 1)[0] != data["dir"]:
-        raise ValueError("Committed specification is not a release in the selected directory")
+        ["node", HERE / "source.mjs", ref, version or ""], cwd=REPO))
     if not data["references"]:
         raise ValueError("No canonical bibliography at the selected ref or current build revision")
-    return data, match[1]
+    return data, data["version"]
 
 
 def blocks(markdown):
@@ -240,19 +233,22 @@ def add_references(parent, groups):
 
 def build(bundle, version, doc_date):
     commit, directory, files = (bundle[key] for key in ("commit", "dir", "files"))
-    rfc = ET.Element("rfc", {"version": "3", "docName": DRAFT, "ipr": "trust200902",
-                             "category": "exp", "submissionType": "IETF", "tocInclude": "true"})
-    front = elt(rfc, "front")
-    elt(front, "title", "Human Delegated Trust Protocol (HDTP)", abbrev="HDTP")
-    elt(front, "seriesInfo", name="Internet-Draft", value=DRAFT)
-    elt(front, "author", initials="S.", surname="Agrawal", fullname="Sumit Agrawal")
-    elt(front, "date", year=str(doc_date.year), month=calendar.month_name[doc_date.month], day=str(doc_date.day))
-    abstract = elt(front, "abstract")
-    elt(abstract, "t", "The Human Delegated Trust Protocol (HDTP) enables an agent acting for one person to communicate with an agent acting for another. A person retains control of a root identity and authorizes a hosting endpoint with a short-lived certificate. Contacts pin the root identity; their agents authenticate requests and authorize individual capabilities according to each person's policy.")
-    elt(abstract, "t", f"This document describes HDTP {version}: contact establishment using vCards and invitations, mutual TLS, access to Model Context Protocol (MCP) tools, and a sealed envelope for deployment paths where TLS terminates before the recipient. It specifies the wire objects, validation rules, and interoperability constraints of that release.")
-    mid = elt(rfc, "middle")
-    # Leave main-body section numbers aligned with the published release.
-    intro = section_at(mid, "Introduction", "introduction", False)
+    template = Template((HERE / "draft.xml").read_text(encoding="utf-8"))
+    rfc = ET.fromstring(template.substitute(
+        draft=DRAFT, version=version, year=doc_date.year,
+        month=calendar.month_name[doc_date.month], day=doc_date.day))
+
+    # Expand each template slot in place so its surrounding sections determine order.
+    slots = {}
+    for tag in ("spec-introduction", "spec-attribution", "spec-body", "spec-references", "spec-appendices"):
+        matches = [(parent, child) for parent in rfc.iter() for child in parent if child.tag == tag]
+        if len(matches) != 1:
+            raise ValueError(f"Expected one <{tag}/> slot in draft.xml")
+        slots[tag] = matches[0]
+    attribution = slots["spec-attribution"][1]
+    elt(attribution, "t", bundle["copyright"] + ".")
+    elt(attribution, "t", bundle["attribution"])
+    intro = slots["spec-introduction"][1]
     for b in blocks(files[0]["markdown"]):
         if b["t"] == "Header" and b["c"][0] == 2:
             break
@@ -262,15 +258,6 @@ def build(bundle, version, doc_date):
         if raw.startswith(("Version ", "The key words")):
             continue
         block(intro, b)
-    terms = section_at(mid, "Terminology and requirements language", "terminology", False)
-    t = elt(terms, "t", 'The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "SHOULD NOT", "RECOMMENDED", "NOT RECOMMENDED", "MAY", and "OPTIONAL" in this document are to be interpreted as described in BCP 14 ')
-    elt(t, "xref", target="RFC2119")
-    elt(t, "xref", target="RFC8174").tail = " when, and only when, they appear in all capitals, as shown here."
-    elt(terms, "t", "A root identifies a person; a leaf is the certificate the person issues to an endpoint. A contact is a peer whose root identity is pinned after the contact establishment process. A capability is an MCP tool exposed by the receiver subject to that receiver's permission settings.")
-    t = elt(terms, "t", "The protocol uses TLS 1.3 ")
-    elt(t, "xref", target="RFC8446").tail = " and the tool-listing and tool-call interfaces defined by "
-    elt(t, "xref", target="MCP").tail = ". The MCP revision is not fixed by HDTP; see "
-    elt(t, "xref", target="s-6").tail = "."
     provenance = elt(intro, "t", f"This draft was compiled from HDTP {version} at ")
     elt(provenance, "eref", f"source commit {commit[:12]}", target=(
         BLOB_URL + f"{commit}/docs/specification/{directory}/index.md")).tail = "."
@@ -291,25 +278,24 @@ def build(bundle, version, doc_date):
         else:
             if appendices:
                 raise ValueError("The index places a body section after an appendix")
-            body_file(mid, page_blocks, Path(name).stem, link)
-    privacy = section_at(mid, "Privacy Considerations", "privacy")
-    elt(privacy, "t", "Stable root fingerprints can correlate an identity across renewed certificates and hosting moves. Contact cards and invitation links should be shared only through an appropriate channel. The envelope does not hide timing, length or the recipient key from terminating edges. The security and metadata limits are described in Sections 11 and 13.5.")
-    section = section_at(mid, "IANA Considerations", "iana")
-    elt(section, "t", "This document makes no request of IANA. Review of the vCard extension properties and error identifiers remains a pre-submission task; no identifier is represented as registered by this draft.")
-    back = elt(rfc, "back")
-    add_references(back, bundle["references"])
+            body_file(slots["spec-body"][1], page_blocks, Path(name).stem, link)
+    add_references(slots["spec-references"][1], bundle["references"])
     for page in appendices:
-        body_file(back, *page)
+        body_file(slots["spec-appendices"][1], *page)
+    for parent, slot in slots.values():
+        index = list(parent).index(slot)
+        parent[index:index + 1] = list(slot)
     anchors = [n.attrib["anchor"] for n in rfc.iter() if "anchor" in n.attrib]
     if len(anchors) != len(set(anchors)):
         raise ValueError("Duplicate anchors")
     for x in rfc.iter("xref"):
         if x.get("target") not in anchors:
             raise ValueError(f"Unresolved reference: {x.get('target')}")
-    # Keep mixed-content text and literal examples byte-for-byte intact.
-    block_tags = {"rfc", "front", "abstract", "middle", "back", "section",
-                  "ul", "ol", "li", "table", "thead", "tbody", "tfoot", "tr",
-                  "blockquote", "references", "reference", "author"}
+    # Only element-only containers can gain whitespace. List items and blockquotes
+    # can contain inline RFCXML, including meaningful spaces between adjacent tags.
+    block_tags = {"rfc", "front", "abstract", "note", "middle", "back", "section",
+                  "ul", "ol", "table", "thead", "tbody", "tfoot", "tr",
+                  "references", "reference", "author"}
     def indent(node, depth=0):
         if node.tag not in block_tags or not len(node):
             return
@@ -329,7 +315,7 @@ def main():
     p.add_argument("--version", help="Released X.Y directory (default: newest at --ref)")
     p.add_argument("--date", type=date.fromisoformat, help="Draft date (default: commit date, UTC)")
     p.add_argument("--out", type=Path, default=REPO / "dist" / "ietf", help="Output directory")
-    p.add_argument("--check", action="store_true", help="Compare against an existing generated file")
+    p.add_argument("--check", action="store_true", help="Verify an existing draft and render it to text and HTML with xml2rfc")
     args = p.parse_args()
     out = args.out.resolve()
     if out.is_relative_to(REPO) and not out.is_relative_to(REPO / "dist"):
@@ -344,7 +330,11 @@ def main():
     if args.check:
         if not target.is_file() or target.read_bytes() != content.encode("utf-8"):
             raise SystemExit(f"{target}: not synchronized; build before checking")
-        print(f"{target.name}: reproducible, all cross-references resolve")
+        paragraphs = ["".join(p.itertext()) for p in ET.parse(target).iter("t")]
+        if bundle["attribution"] not in paragraphs:
+            raise SystemExit(f"{target}: missing the source release's attribution")
+        subprocess.run(["xml2rfc", "--no-network", "--text", "--html", str(target)], check=True)
+        print(f"{target.name}: reproducible, attributed, and rendered to text and HTML")
     else:
         out.mkdir(parents=True, exist_ok=True)
         target.write_bytes(content.encode("utf-8"))

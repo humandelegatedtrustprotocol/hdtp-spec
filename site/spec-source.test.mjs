@@ -2,9 +2,10 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { loadSpecBundleAt, parseReferences, REFERENCES, renderableSpec } from './spec-source.mjs'
+import { parseReferences, REFERENCES, renderableSpec } from './spec-source.mjs'
 
 const heading = '## References\n\n### Normative References\n\n'
 const entry = '- [TEST](https://example.org/spec) — One bibliography — T. Author; Example Group — 2026'
@@ -23,7 +24,9 @@ test('one bibliography supplies display Markdown and structured citation data', 
 
 test('all formats read ordered chapters and bibliography from the same commit', () => {
   const repo = mkdtempSync(join(tmpdir(), 'hdtp-bundle-'))
-  const git = (...args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' }).trim()
+  // A hook may export GIT_DIR, GIT_WORK_TREE or GIT_INDEX_FILE for the caller's checkout.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')))
+  const git = (...args) => execFileSync('git', ['-C', repo, ...args], { env, encoding: 'utf8' }).trim()
   const write = (file, data) => {
     const dest = join(repo, file)
     mkdirSync(dirname(dest), { recursive: true })
@@ -39,7 +42,9 @@ test('all formats read ordered chapters and bibliography from the same commit', 
     git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
       '-c', 'commit.gpgsign=false', 'commit', '-qm', 'Canonical spec')
     write(REFERENCES, catalogue.replace('One bibliography', 'Uncommitted edit'))
-    const bundle = loadSpecBundleAt('HEAD', undefined, repo)
+    // The bundle reader also invokes Git. Run it with the fixture's environment.
+    const reader = fileURLToPath(new URL('./fixtures/read-spec-bundle.mjs', import.meta.url))
+    const bundle = JSON.parse(execFileSync(process.execPath, [reader, repo], { env, encoding: 'utf8' }))
     assert.equal(bundle.referenceRef, bundle.commit)
     assert.deepEqual(bundle.files.map(f => f.name), ['index.md', 'second.md', 'first.md'])
     assert.match(renderableSpec(bundle), /## Second[\s\S]*## First[\s\S]*One bibliography/)
