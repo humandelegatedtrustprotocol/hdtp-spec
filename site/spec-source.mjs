@@ -15,6 +15,8 @@ import { fileURLToPath } from 'node:url'
 export const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 export const SPEC_DIR = 'docs/specification'
 const NUMBERED = /^\d+\.\d+$/
+const numberedVersions = (names) => names.filter((d) => NUMBERED.test(d))
+  .sort((a, b) => a.split('.').map(Number).reduce((c, x, i) => c || x - b.split('.').map(Number)[i], 0))
 
 // The pages the index links, in its order: the contents' `(name.md)` targets.
 export function pagesOf(index) {
@@ -34,8 +36,7 @@ export function assemble(read) {
 export function versions(base = root) {
   const dir = join(base, SPEC_DIR)
   if (!existsSync(dir)) return []
-  return readdirSync(dir).filter((d) => NUMBERED.test(d))
-    .sort((a, b) => a.split('.').map(Number).reduce((c, x, i) => c || x - b.split('.').map(Number)[i], 0))
+  return numberedVersions(readdirSync(dir))
 }
 
 // The newest released version: what "the specification" means when no version is named.
@@ -54,9 +55,25 @@ export function readSpec(base = root, version = current(base)) {
   return assemble((name) => readFileSync(join(dir, name), 'utf8'))
 }
 
-// The document of `version` as commit `commit` of the repository at `base` has it, never the
-// working tree.
+// The newest released directory at a commit, never the working tree.
+export function currentAt(commit, base = root) {
+  const listing = execFileSync('git', ['-C', base, 'ls-tree', '-d', '--name-only', `${commit}:${SPEC_DIR}`], { encoding: 'utf8' })
+  const version = numberedVersions(listing.trim().split('\n')).at(-1)
+  if (!version) throw new Error(`no released version at ${commit}`)
+  return version
+}
+
+// The committed pages in index order, with filenames retained for format-specific links.
+export function readSpecFilesAt(commit, version, base = root) {
+  const read = (name) => ({
+    name,
+    markdown: execFileSync('git', ['-C', base, 'show', `${commit}:${SPEC_DIR}/${version}/${name}`], { encoding: 'utf8', maxBuffer: 1 << 26 }),
+  })
+  const index = read('index.md')
+  return [index, ...pagesOf(index.markdown).map(read)]
+}
+
+// The document of `version` at a commit, with the same assembly as readSpec.
 export function readSpecAt(commit, version, base = root) {
-  const show = (path) => execFileSync('git', ['-C', base, 'show', `${commit}:${path}`], { encoding: 'utf8', maxBuffer: 1 << 26 })
-  return assemble((name) => show(`${SPEC_DIR}/${version}/${name}`))
+  return readSpecFilesAt(commit, version, base).map(({ markdown }) => markdown).join('')
 }

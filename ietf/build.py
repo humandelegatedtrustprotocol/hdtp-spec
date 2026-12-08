@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Render the reviewed HDTP 1.0.1 sources into a standalone RFCXML v3 draft."""
+"""Compile the committed HDTP specification into a standalone RFCXML v3 draft."""
+from datetime import date, datetime, timezone
+import calendar
 import hashlib
 import json
 import re
@@ -9,27 +11,40 @@ from xml.etree import ElementTree as ET
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
-RELEASE = "628ca3240697c1a49612143a8cd424beb347b8db"
-PREFIX = "docs/specification/1.0"
 DRAFT = "draft-agrawal-hdtp-00"
-FILES = """architecture identity contact-cards invites adding-contacts mcp-server
-messaging permissions hosting deployment security errors-limits-conformance
-sealed-envelopes certificates appendix-a-examples appendix-b-test-vectors""".split()
-LINK = f"https://github.com/humandelegatedtrustprotocol/hdtp-spec/blob/{RELEASE}/"
+BLOB_URL = "https://github.com/humandelegatedtrustprotocol/hdtp-spec/blob/"
+VERSION_LINE = re.compile(r"^\*\*Version (\d+\.\d+\.\d+) · \d{4}-\d{2}-\d{2}\*\*$", re.M)
 # BCP 14 is boilerplate. Other citations are resolved to these reference anchors.
 RFC = re.compile(r"\bRFC[ \u00a0-]?([0-9]{4})\b")
 SEC = re.compile(r"§\s*([0-9]+(?:\.[0-9]+)*)[a-z]?")
 APX = re.compile(r"\bAppendix ([AB])\b")
 
 
-def source(file):
-    return subprocess.check_output(["git", "show", f"{RELEASE}:{file}"], cwd=REPO)
+def git(*args):
+    return subprocess.check_output(["git", *args], cwd=REPO, text=True).strip()
 
 
-def blocks(short):
+def load_spec(ref, version):
+    commit = git("rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}")
+    if version is not None and not re.fullmatch(r"\d+\.\d+", version):
+        raise ValueError("--version must name a released X.Y directory")
+    data = json.loads(subprocess.check_output(
+        ["node", "--input-type=module", "-e", """
+         import { currentAt, readSpecFilesAt } from './site/spec-source.mjs'
+         const [commit, selected] = process.argv.slice(1)
+         const version = selected || currentAt(commit)
+         console.log(JSON.stringify({ version, files: readSpecFilesAt(commit, version) }))
+        """, commit, version or ""], cwd=REPO))
+    index = data["files"][0]["markdown"]
+    match = VERSION_LINE.search(index)
+    if not match or match[1].rsplit(".", 1)[0] != data["version"]:
+        raise ValueError("Committed specification is not a release in the selected directory")
+    return commit, data["version"], match[1], data["files"]
+
+
+def blocks(markdown):
     return json.loads(subprocess.check_output(
-        ["pandoc", "-f", "gfm", "-t", "json"],
-        input=source(f"{PREFIX}/{short}.md")))["blocks"]
+        ["pandoc", "-f", "gfm", "-t", "json"], input=markdown, encoding="utf-8"))["blocks"]
 
 
 def elt(parent, tag, body_text=None, **attrs):
@@ -174,9 +189,9 @@ def section_at(parent, name, anchor, numbered=True):
     return s
 
 
-def body_file(parent, short):
+def body_file(parent, page_blocks, short, link):
     stack = []
-    for item in blocks(short):
+    for item in page_blocks:
         if item["t"] == "Header":
             level, attr, name = item["c"]
             heading = plain(name)
@@ -198,28 +213,28 @@ def body_file(parent, short):
             # Bind to the original, not the current generator or mutable main.
             json.loads(original)
             t = elt(stack[-1][1], "t", "The full JSON corpus is available in the ")
-            e = elt(t, "eref", "released Appendix B source", target=LINK + f"{PREFIX}/{short}.md")
+            e = elt(t, "eref", "released Appendix B source", target=link)
             e.tail = ". The SHA-256 digest below covers the JSON fence body, excluding the fences and the final newline."
             elt(stack[-1][1], "artwork", "\n" + hashlib.sha256(original.encode()).hexdigest() + "\n")
         else:
             block(stack[-1][1], item)
 
 
-def build():
+def build(commit, directory, version, files, doc_date):
     rfc = ET.Element("rfc", {"version": "3", "docName": DRAFT, "ipr": "trust200902",
                              "category": "exp", "submissionType": "IETF", "tocInclude": "true"})
     front = elt(rfc, "front")
     elt(front, "title", "Human Delegated Trust Protocol (HDTP)", abbrev="HDTP")
     elt(front, "seriesInfo", name="Internet-Draft", value=DRAFT)
     elt(front, "author", initials="S.", surname="Agrawal", fullname="Sumit Agrawal")
-    elt(front, "date", year="2026", month="December", day="8")
+    elt(front, "date", year=str(doc_date.year), month=calendar.month_name[doc_date.month], day=str(doc_date.day))
     abstract = elt(front, "abstract")
     elt(abstract, "t", "The Human Delegated Trust Protocol (HDTP) enables an agent acting for one person to communicate with an agent acting for another. A person retains control of a root identity and authorizes a hosting endpoint with a short-lived certificate. Contacts pin the root identity; their agents authenticate requests and authorize individual capabilities according to each person's policy.")
-    elt(abstract, "t", "This document describes HDTP 1.0.1: contact establishment using vCards and invitations, mutual TLS, access to Model Context Protocol (MCP) tools, and a sealed envelope for deployment paths where TLS terminates before the recipient. It specifies the wire objects, validation rules, and interoperability constraints of that release.")
+    elt(abstract, "t", f"This document describes HDTP {version}: contact establishment using vCards and invitations, mutual TLS, access to Model Context Protocol (MCP) tools, and a sealed envelope for deployment paths where TLS terminates before the recipient. It specifies the wire objects, validation rules, and interoperability constraints of that release.")
     mid = elt(rfc, "middle")
     # Leave main-body section numbers aligned with the published release.
     intro = section_at(mid, "Introduction", "introduction", False)
-    for b in blocks("index"):
+    for b in blocks(files[0]["markdown"]):
         if b["t"] == "Header" and b["c"][0] == 2:
             break
         if b["t"] == "Header":
@@ -237,8 +252,23 @@ def build():
     elt(t, "xref", target="RFC8446").tail = " and the tool-listing and tool-call interfaces defined by "
     elt(t, "xref", target="MCP").tail = ". The MCP revision is not fixed by HDTP; see "
     elt(t, "xref", target="s-6").tail = "."
-    for name in FILES[:-2]:
-        body_file(mid, name)
+    provenance = elt(intro, "t", f"This draft was compiled from HDTP {version} at ")
+    elt(provenance, "eref", f"source commit {commit[:12]}", target=(
+        BLOB_URL + f"{commit}/docs/specification/{directory}/index.md")).tail = "."
+    appendices = []
+    for page in files[1:]:
+        name = page["name"]
+        page_blocks = blocks(page["markdown"])
+        if not page_blocks or page_blocks[0]["t"] != "Header":
+            raise ValueError(f"{name}: expected a section heading")
+        section = plain(page_blocks[0]["c"][2])
+        link = BLOB_URL + f"{commit}/docs/specification/{directory}/{name}"
+        if section.startswith("Appendix "):
+            appendices.append((page_blocks, Path(name).stem, link))
+        else:
+            if appendices:
+                raise ValueError("The index places a body section after an appendix")
+            body_file(mid, page_blocks, Path(name).stem, link)
     privacy = section_at(mid, "Privacy Considerations", "privacy")
     elt(privacy, "t", "Stable root fingerprints can correlate an identity across renewed certificates and hosting moves. Contact cards and invitation links should be shared only through an appropriate channel. The envelope does not hide timing, length or the recipient key from terminating edges. The security and metadata limits are described in Sections 11 and 13.5.")
     section = section_at(mid, "IANA Considerations", "iana")
@@ -246,8 +276,8 @@ def build():
     back = elt(rfc, "back")
     refs = ET.parse(HERE / "references.xml").getroot()
     back.extend(list(refs))
-    for name in FILES[-2:]:
-        body_file(back, name)
+    for page in appendices:
+        body_file(back, *page)
     anchors = [n.attrib["anchor"] for n in rfc.iter() if "anchor" in n.attrib]
     if len(anchors) != len(set(anchors)):
         raise ValueError("Duplicate anchors")
@@ -270,16 +300,33 @@ def build():
     return '<?xml version="1.0" encoding="UTF-8"?>\n' + xml + "\n"
 
 
-if __name__ == "__main__":
+def main():
     import argparse
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--check", action="store_true")
+    p.add_argument("--ref", default="HEAD", help="Git commit or tag (default: HEAD)")
+    p.add_argument("--version", help="Released X.Y directory (default: newest at --ref)")
+    p.add_argument("--date", type=date.fromisoformat, help="Draft date (default: commit date, UTC)")
+    p.add_argument("--out", type=Path, default=REPO / "dist" / "ietf", help="Output directory")
+    p.add_argument("--check", action="store_true", help="Compare against an existing generated file")
     args = p.parse_args()
-    target = HERE / f"{DRAFT}.xml"
-    content = build()
+    out = args.out.resolve()
+    if out.is_relative_to(REPO) and not out.is_relative_to(REPO / "dist"):
+        p.error("--out must be under dist/ or outside the repository")
+    commit, directory, version, files = load_spec(args.ref, args.version)
+    doc_date = args.date or datetime.fromtimestamp(int(git("show", "-s", "--format=%ct", commit)), timezone.utc).date()
+    target = out / f"{DRAFT}.xml"
+    if target.is_symlink():
+        p.error("refusing to write or read a symbolic-link output file")
+    content = build(commit, directory, version, files, doc_date)
     if args.check:
-        if target.read_text(encoding="utf-8") != content:
-            raise SystemExit(f"{target.name} is not synchronized")
+        if not target.is_file() or target.read_bytes() != content.encode("utf-8"):
+            raise SystemExit(f"{target}: not synchronized; build before checking")
         print(f"{target.name}: reproducible, all cross-references resolve")
     else:
-        target.write_text(content, encoding="utf-8")
+        out.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(content.encode("utf-8"))
+        print(f"{target.name}: HDTP {version} at {commit}")
+
+
+if __name__ == "__main__":
+    main()

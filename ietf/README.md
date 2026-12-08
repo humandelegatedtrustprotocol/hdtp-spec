@@ -1,67 +1,42 @@
-# HDTP v1 Internet-Draft preparation
+# HDTP IETF build
 
-This is an **unsubmitted individual draft** for review, not an IETF document or an
-Internet Standard. The first manuscript is `draft-agrawal-hdtp-00.xml` in standalone
-RFCXML v3. "Experimental" is a provisional intended status, not an approval.
+Edit HDTP only in [the canonical specification](../docs/specification/). This
+directory contains conversion tooling and IETF bibliography metadata, not a
+second spec. Section text and order come from the same committed Markdown and
+index used by the web renderer. Protocol changes still go through the existing
+specification process.
 
-The source is HDTP 1.0.1, tag `v1.0.1`, commit
-`628ca3240697c1a49612143a8cd424beb347b8db` (October 16, 2026). This conversion
-does not change the release, schema, vectors, or protocol. It does not pull
-from `1.0.2-draft`, any newer SEP, or the proposed email binding.
+## Generate a review artifact
 
-One manuscript keeps certificate validation, contact establishment, permission
-checks and sealed transport reviewable together. The contribution is the
-person-controlled root and the authority delegated to a hosting endpoint; the
-MCP tool surface is the binding actually specified by v1. A transport-neutral
-subset or another binding would be a separate editorial or protocol decision.
-
-## Coverage and review
-
-- Released Sections 1–14 retain their order and source numbers. Introduction,
-  terminology, privacy, and IANA sections are editorial additions. Existing
-  wording, key words, examples and limitations were carried over, not changed
-  through the SEP process.
-- Appendix A includes the worked examples. Appendix B includes the corpus
-  description, a commit-pinned source link and the SHA-256 of the exact JSON
-  fence body. It does not duplicate tens of kilobytes of long cryptographic
-  blobs into the document. The JSON's released fixture bytes remain authoritative.
-- Mermaid diagrams are carried as source artwork for the first pass. Review
-  text-width warnings and replace them with legible ASCII or SVG as needed
-  before submission; keep the protocol text and examples unchanged.
-- Check the terminology and trust boundaries against
-  [WIMSE AIMS](https://datatracker.ietf.org/doc/draft-ietf-wimse-aims/) and
-  [Agent Identity Protocol](https://datatracker.ietf.org/doc/draft-prakash-aip/).
-  This is related-work review, not a claim that the designs are equivalent.
-- Validate the normative/informative split and dependency versions, especially
-  MCP revision independence and WebAuthn PRF. Resolve any ambiguous requirement
-  through the existing SEP process, not the format conversion. Confirm whether
-  an actual registry action is needed; the draft makes no IANA request.
-- Independent implementation evidence is not claimed. Retain released vectors
-  and report which projects or language ports actually exercised them.
-
-## Rebuild and validate locally
-
-Run from the repository root with Git, Python 3 and Pandoc 3. The release
-commit must be present in the local clone. The conversion needs no network or
-Python packages and stops on unsupported Markdown or a broken cross-reference.
+From the repository root, with Git, Node.js, Python 3.10+, and Pandoc 3:
 
 ```sh
-python3 ietf/build.py
-python3 ietf/build.py --check
-xml2rfc --text --out /tmp/draft-agrawal-hdtp-00.txt ietf/draft-agrawal-hdtp-00.xml
-xml2rfc --html --out /tmp/draft-agrawal-hdtp-00.html ietf/draft-agrawal-hdtp-00.xml
+make ietf-check                # newest released directory as of HEAD
+make ietf-check REF=v1.0.1      # exact historical release instead
 ```
 
-Then run [IETF idnits](https://author-tools.ietf.org/idnits) on the rendered
-draft. These commands do not deploy, release, or upload anything.
+Use `VERSION=1.0` to select a released directory and `IETF_OUT=...` to
+override the ignored `dist/ietf/` output directory. A numbered directory at
+HEAD is a preview of committed content, not necessarily the bytes at a release
+tag. Build from the tag for a released snapshot. The compiler never reads
+uncommitted spec text or the next version under `docs/specification/draft/`.
+The output identifies the source commit and includes a hash and immutable link
+for the Appendix B JSON. The draft date defaults to the source commit's UTC
+date so identical inputs give identical output.
 
-## Before a maintainer submits
+GitHub Actions runs the same command on pull requests, pushes to main, and
+version tags. Download the generated XML from the run's **Artifacts**. The
+workflow does not push files or submit to the IETF.
 
-Confirm the public author contact email and intended status, refresh the draft
-date and regenerate it, and review the source attribution and applicable
-[BCP 78/79 requirements](https://authors.ietf.org/en/required-content) with the
-rights holder. This review copy does not include a guessed author email or an
-IPR claim. The repository's CC BY 4.0 prose and separate OWFa patent terms remain
-as stated in [NOTICE](../NOTICE); the RFCXML header only selects the standard
-draft boilerplate. The maintainer must approve the exact submission version.
-Do not upload or send it to reviewers automatically.
+## Before submission
+
+The XML is a review draft, provisionally Experimental, not an IETF endorsement.
+Confirm the author contact and IPR terms, review references and diagrams, agree
+on IANA considerations, and set the submission date explicitly with
+`python3 ietf/build.py --ref <tag> --date YYYY-MM-DD`. Run the official
+renderer and [idnits](https://author-tools.ietf.org/idnits) before submitting.
+
+```sh
+xml2rfc --text dist/ietf/draft-agrawal-hdtp-00.xml
+xml2rfc --html dist/ietf/draft-agrawal-hdtp-00.xml
+```
