@@ -74,8 +74,9 @@ read from a local file and from nowhere else.
 
 ## Gates and where they run
 
-Every gate runs locally. Nothing runs on GitHub: there is no CI and no CI credential, and there
-will be none. `make hooks`, once per clone, points git at `githooks/`: `pre-push` runs `make check`
+The project gates below run locally. GitHub Actions also runs `make formats` to check
+PDF, web HTML and RFCXML from the same committed Markdown; it has no publishing credential.
+`make hooks`, once per clone, points git at `githooks/`: `pre-push` runs `make check`
 on the checked-out tree, and refuses before the gate starts when a sibling below is missing;
 `commit-msg` refuses a message that carries a local machine path (the rule below, with
 hdtp-identity's pattern, held to it by `scripts/commit-msg.test.mjs` in `spec:check`).

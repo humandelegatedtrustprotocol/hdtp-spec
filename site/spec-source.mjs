@@ -77,3 +77,54 @@ export function readSpecFilesAt(commit, version, base = root) {
 export function readSpecAt(commit, version, base = root) {
   return readSpecFilesAt(commit, version, base).map(({ markdown }) => markdown).join('')
 }
+
+// A human-readable bibliography for all renderers. One Markdown entry carries the
+// citation ID, URL, title, credited authors and year; RFC series IDs/DOIs derive
+// from the ID at render time. Historical tags can predate the shared catalogue.
+export const REFERENCES = `${SPEC_DIR}/references.md`
+
+export function parseReferences(markdown) {
+  const groups = []
+  const ids = new Set()
+  for (const raw of markdown.split('\n')) {
+    const line = raw.trim()
+    if (!line || line === '## References') continue
+    const heading = /^### (Normative References|Informative References)$/.exec(line)
+    if (heading) {
+      if (groups.some(group => group.name === heading[1])) throw new Error(`Duplicate reference group: ${line}`)
+      groups.push({ name: heading[1], entries: [] })
+      continue
+    }
+    const item = /^- \[([A-Z][A-Z0-9.-]*)\]\((https:\/\/[^\s)]+)\) — (.+?) — (.+?) — (\d{4}|n\.d\.)$/.exec(line)
+    if (!item || !groups.length) throw new Error(`Invalid reference entry: ${line}`)
+    const [, id, url, title, credits, year] = item
+    if (ids.has(id)) throw new Error(`Duplicate reference ID: ${id}`)
+    ids.add(id)
+    const authors = credits.split('; ').map(name => {
+      const person = /^((?:[A-Z]\.\s*)+) (.+)$/.exec(name)
+      return person ? { initials: person[1], surname: person[2] } : { organization: name }
+    })
+    groups.at(-1).entries.push({ id, url, title, authors, year: year === 'n.d.' ? null : year })
+  }
+  if (groups.some(group => !group.entries.length)) throw new Error('Empty reference group')
+  return groups
+}
+
+export function loadSpecBundleAt(ref, version, base = root) {
+  const git = (...args) => execFileSync('git', ['-C', base, ...args], { encoding: 'utf8', maxBuffer: 1 << 26 })
+  const commit = git('rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`).trim()
+  const dir = version ?? currentAt(commit, base)
+  if (!NUMBERED.test(dir) && dir !== 'draft') throw new Error(`Invalid spec directory: ${dir}`)
+  const hasReferences = (at) => git('ls-tree', '--name-only', at, '--', REFERENCES).trim() === REFERENCES
+  // A historical tag can select the protocol bytes exactly while using the
+  // checked-out build revision's committed bibliography. Never read uncommitted data.
+  const referenceRef = hasReferences(commit) ? commit
+    : (base === root && hasReferences('HEAD')) ? git('rev-parse', 'HEAD').trim() : null
+  const bibliography = referenceRef ? git('show', `${referenceRef}:${REFERENCES}`) : ''
+  return { commit, dir, files: readSpecFilesAt(commit, dir, base), referenceRef,
+    bibliography, references: parseReferences(bibliography) }
+}
+
+export function renderableSpec({ files, bibliography }) {
+  return files.map(({ markdown }) => markdown).join('') + (bibliography ? `\n\n${bibliography}` : '')
+}

@@ -60,7 +60,7 @@ import { licence } from './licence.mjs'
 import { esc, renderSpec, slugify, splitSpec } from './markdown.mjs'
 import { FONT, installMermaid, launch } from './mermaid.mjs'
 import { identityDir } from './siblings.mjs'
-import { readSpecAt, SPEC_DIR } from './spec-source.mjs'
+import { loadSpecBundleAt, renderableSpec } from './spec-source.mjs'
 
 export const GENERATOR = 'spec-html 3'
 
@@ -418,15 +418,13 @@ export function loadRegistry(musts) {
 // this repository unless a test renders a fixture text committed elsewhere.
 export async function build({ ref, out, version: dir, musts, contract = CONTRACT, repo = root }) {
   const git = (...args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8', maxBuffer: 1 << 26 })
-  const commit = git('rev-parse', '--verify', '--quiet', `${ref}^{commit}`).trim()
+  const bundle = loadSpecBundleAt(ref, dir, repo)
+  const { commit } = bundle
+  dir = bundle.dir
   out = resolve(out)
   refuseTrackedOut(out)
   const tree = new Set(git('ls-tree', '-r', '--name-only', commit).split('\n'))
-  const released = [...new Set([...tree].map((p) => p.startsWith(SPEC_DIR + '/') && p.slice(SPEC_DIR.length + 1).split('/')[0]))]
-    .filter((d) => /^\d+\.\d+$/.test(d)).sort((a, b) => a.split('.').map(Number).reduce((c, x, i) => c || x - b.split('.').map(Number)[i], 0))
-  dir ??= released.at(-1)
-  if (!dir || !tree.has(`${SPEC_DIR}/${dir}/index.md`)) throw new Error(`${ref} has no ${SPEC_DIR}/${dir ?? '<version>'}/index.md`)
-  const spec = readSpecAt(commit, dir, repo)
+  const spec = renderableSpec(bundle)
   const vectorsPath = 'vectors/hdtp-1.0-vectors.json'
   const vectors = tree.has(vectorsPath) ? git('show', `${commit}:${vectorsPath}`) : null
 
@@ -531,7 +529,7 @@ export async function build({ ref, out, version: dir, musts, contract = CONTRACT
   const sentences = mustsOf(body, loaded?.registry)
   const meta = {
     generator: GENERATOR,
-    ref, commit, dir, version, date, revision_note: revisionNote ?? null,
+    ref, commit, referencesCommit: bundle.referenceRef, dir, version, date, revision_note: revisionNote ?? null,
     headings: headings.length,
     diagrams: drawings.length,
     musts: {
