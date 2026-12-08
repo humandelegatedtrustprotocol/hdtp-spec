@@ -31,8 +31,8 @@ down as a SEP before it becomes text.
 - **Enhancement proposals.** A change to what an implementation must do — a new tool, a new rule, a
   change on the wire — starts as a SEP. `seps/README.md` is the process: how a SEP is written,
   reviewed, accepted or rejected, and how an accepted one becomes text in `draft/`.
-- **Evidence.** The text is held by gates, all run locally; nothing runs on GitHub
-  (`CONTRIBUTING.md`, "Gates and where they run"):
+- **Evidence.** The text is held by local gates (`CONTRIBUTING.md`, "Gates and where they run").
+  GitHub Actions also checks the PDF, web HTML and RFCXML builds; it does not publish the whitepaper:
   - in this repository, `make check` runs `npm run vectors:check` (the vectors of Appendix B
     against the text), `npm run docs:check` (every section reference and link
     resolves, no tracked text carries a path from the machine that wrote it, and the schema's

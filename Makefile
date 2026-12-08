@@ -11,7 +11,7 @@ ROOT     := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 ENV_FILE ?= $(abspath $(ROOT)/../.env)
 WITH_ENV  = set -a && . "$(ENV_FILE)" && set +a &&
 
-.PHONY: help check build spec-html ietf ietf-check publish hooks
+.PHONY: help check build spec-html ietf ietf-check formats publish hooks
 
 help:
 	@awk 'BEGIN{FS=":.*## "} /^[a-zA-Z_-]+:.*## /{printf "  \033[1m%-9s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -24,7 +24,7 @@ check: ## the vectors, the references and the schema's reference and examples, t
 	npm run publish:check
 
 build: ## render the newest released version into dist/hdtp-whitepaper.pdf and its meta (the build is also a gate)
-	npm run build
+	npm run build -- --ref "$(REF)" $(if $(VERSION),--version "$(VERSION)")
 
 # The web fragments the protocol site vendors: one committed version of the specification (VERSION
 # at REF, never the working tree) rendered into OUT, which must be gitignored here or outside this
@@ -41,6 +41,10 @@ ietf: ## compile RFCXML from VERSION (default: newest released directory) at REF
 
 ietf-check: ietf ## build RFCXML, then verify it is reproducible and its references resolve
 	python3 ietf/build.py --check --ref "$(REF)" --out "$(IETF_OUT)" $(if $(VERSION),--version "$(VERSION)")
+
+formats: ## build PDF, web HTML and RFCXML from one committed source
+	@ref=$$(git rev-parse --verify --end-of-options "$(REF)^{commit}") && \
+	  $(MAKE) -s build spec-html ietf-check REF="$$ref"
 
 hooks: ## point git at githooks/: pre-push runs make check, commit-msg refuses a local machine path
 	git config core.hooksPath githooks

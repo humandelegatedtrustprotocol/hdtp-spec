@@ -25,21 +25,20 @@ def git(*args):
 
 
 def load_spec(ref, version):
-    commit = git("rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}")
     if version is not None and not re.fullmatch(r"\d+\.\d+", version):
         raise ValueError("--version must name a released X.Y directory")
     data = json.loads(subprocess.check_output(
         ["node", "--input-type=module", "-e", """
-         import { currentAt, readSpecFilesAt } from './site/spec-source.mjs'
-         const [commit, selected] = process.argv.slice(1)
-         const version = selected || currentAt(commit)
-         console.log(JSON.stringify({ version, files: readSpecFilesAt(commit, version) }))
-        """, commit, version or ""], cwd=REPO))
-    index = data["files"][0]["markdown"]
-    match = VERSION_LINE.search(index)
-    if not match or match[1].rsplit(".", 1)[0] != data["version"]:
+         import { loadSpecBundleAt } from './site/spec-source.mjs'
+         const [ref, selected] = process.argv.slice(1)
+         console.log(JSON.stringify(loadSpecBundleAt(ref, selected || undefined)))
+        """, "--", ref, version or ""], cwd=REPO))
+    match = VERSION_LINE.search(data["files"][0]["markdown"])
+    if not match or match[1].rsplit(".", 1)[0] != data["dir"]:
         raise ValueError("Committed specification is not a release in the selected directory")
-    return commit, data["version"], match[1], data["files"]
+    if not data["references"]:
+        raise ValueError("No canonical bibliography at the selected ref or current build revision")
+    return data, match[1]
 
 
 def blocks(markdown):
@@ -220,7 +219,27 @@ def body_file(parent, page_blocks, short, link):
             block(stack[-1][1], item)
 
 
-def build(commit, directory, version, files, doc_date):
+def add_references(parent, groups):
+    for group in groups:
+        section = elt(parent, "references")
+        elt(section, "name", group["name"])
+        for entry in group["entries"]:
+            ref = elt(section, "reference", anchor=entry["id"], target=entry["url"])
+            front = elt(ref, "front")
+            elt(front, "title", entry["title"])
+            for author in entry["authors"]:
+                if "organization" in author:
+                    elt(elt(front, "author"), "organization", author["organization"])
+                else:
+                    elt(front, "author", **author)
+            elt(front, "date", **({"year": entry["year"]} if entry["year"] else {}))
+            if re.fullmatch(r"RFC\d{4}", entry["id"]):
+                elt(ref, "seriesInfo", name="RFC", value=entry["id"][3:])
+                elt(ref, "seriesInfo", name="DOI", value="10.17487/" + entry["id"])
+
+
+def build(bundle, version, doc_date):
+    commit, directory, files = (bundle[key] for key in ("commit", "dir", "files"))
     rfc = ET.Element("rfc", {"version": "3", "docName": DRAFT, "ipr": "trust200902",
                              "category": "exp", "submissionType": "IETF", "tocInclude": "true"})
     front = elt(rfc, "front")
@@ -255,6 +274,10 @@ def build(commit, directory, version, files, doc_date):
     provenance = elt(intro, "t", f"This draft was compiled from HDTP {version} at ")
     elt(provenance, "eref", f"source commit {commit[:12]}", target=(
         BLOB_URL + f"{commit}/docs/specification/{directory}/index.md")).tail = "."
+    if bundle["referenceRef"] != commit:
+        t = elt(intro, "t", "The historical source predates the shared bibliography. Its references are rendered from the ")
+        elt(t, "eref", "build revision's bibliography", target=(
+            BLOB_URL + f"{bundle['referenceRef']}/docs/specification/references.md")).tail = "."
     appendices = []
     for page in files[1:]:
         name = page["name"]
@@ -274,8 +297,7 @@ def build(commit, directory, version, files, doc_date):
     section = section_at(mid, "IANA Considerations", "iana")
     elt(section, "t", "This document makes no request of IANA. Review of the vCard extension properties and error identifiers remains a pre-submission task; no identifier is represented as registered by this draft.")
     back = elt(rfc, "back")
-    refs = ET.parse(HERE / "references.xml").getroot()
-    back.extend(list(refs))
+    add_references(back, bundle["references"])
     for page in appendices:
         body_file(back, *page)
     anchors = [n.attrib["anchor"] for n in rfc.iter() if "anchor" in n.attrib]
@@ -312,12 +334,13 @@ def main():
     out = args.out.resolve()
     if out.is_relative_to(REPO) and not out.is_relative_to(REPO / "dist"):
         p.error("--out must be under dist/ or outside the repository")
-    commit, directory, version, files = load_spec(args.ref, args.version)
+    bundle, version = load_spec(args.ref, args.version)
+    commit = bundle["commit"]
     doc_date = args.date or datetime.fromtimestamp(int(git("show", "-s", "--format=%ct", commit)), timezone.utc).date()
     target = out / f"{DRAFT}.xml"
     if target.is_symlink():
         p.error("refusing to write or read a symbolic-link output file")
-    content = build(commit, directory, version, files, doc_date)
+    content = build(bundle, version, doc_date)
     if args.check:
         if not target.is_file() or target.read_bytes() != content.encode("utf-8"):
             raise SystemExit(f"{target}: not synchronized; build before checking")

@@ -6,9 +6,10 @@
 // paged.js from node_modules. The licence page, the cover's licence line and the document
 // information are site/licence.mjs's, read back from the printed PDF before the build succeeds.
 //
-//   node site/build-whitepaper.mjs [--out <dir>]     (default dist/)
+//   node site/build-whitepaper.mjs [--ref <git ref>] [--version <X.Y>] [--out <dir>]
 
-import { existsSync, readFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { parseArgs } from 'node:util'
 import { readFile, writeFile, mkdir } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -16,21 +17,22 @@ import { licence, pdfProblems } from './licence.mjs'
 import { esc, renderSpec, splitSpec } from './markdown.mjs'
 import { launch, installMermaid } from './mermaid.mjs'
 import { withInfo } from './pdf.mjs'
-import { readSpec } from './spec-source.mjs'
+import { loadSpecBundleAt, renderableSpec } from './spec-source.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const args = process.argv.slice(2)
-if (args.length && !(args.length === 2 && args[0] === '--out')) {
-  console.error('usage: node site/build-whitepaper.mjs [--out <dir>]')
-  process.exit(1)
-}
-const out = resolve(args[1] ?? resolve(root, 'dist'))
+const { values: opts } = parseArgs({ options: {
+  ref: { type: 'string', default: 'HEAD' },
+  out: { type: 'string' },
+  version: { type: 'string' },
+} })
+const out = resolve(opts.out ?? resolve(root, 'dist'))
 const pdfPath = resolve(out, 'hdtp-whitepaper.pdf')
 const htmlPath = resolve(out, 'hdtp-whitepaper.html')
 
 /* ------------------------------------------------------- the specification */
 
-const spec = readSpec(root)
+const bundle = loadSpecBundleAt(opts.ref, opts.version)
+const spec = renderableSpec(bundle)
 
 // The version and date come from the spec's header line, nowhere else, so a spec bump moves
 // the cover without touching this file. The h1 and the version line live on the cover; the
@@ -47,8 +49,10 @@ try {
 }
 const diagramCount = (body.match(/^```mermaid/gm) || []).length
 
-// The licence wording, read from the working tree as the text is.
-const rights = licence((p) => existsSync(resolve(root, p)) ? readFileSync(resolve(root, p), 'utf8') : null, { version, date })
+// Use the same committed source for the protocol text and its licence.
+const git = (...args) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', maxBuffer: 1 << 26 })
+const tree = new Set(git('ls-tree', '-r', '--name-only', bundle.commit).trim().split('\n'))
+const rights = licence((p) => tree.has(p) ? git('show', `${bundle.commit}:${p}`) : null, { version, date })
 if (!rights) {
   console.error('LICENSE-docs is missing: the whitepaper has no licence to print')
   process.exit(1)
@@ -429,6 +433,7 @@ try {
   const metaPath = pdfPath.replace(/\.pdf$/, '.meta.json')
   await writeFile(metaPath, JSON.stringify({
     version, date, pages, headings: headings.length, diagrams: rendered, bytes,
+    commit: bundle.commit, referencesCommit: bundle.referenceRef,
     status: version.includes('-draft') ? 'draft' : 'released',
   }) + '\n')
 
