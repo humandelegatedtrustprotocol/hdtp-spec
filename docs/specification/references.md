@@ -17,7 +17,7 @@
 - [RFC8032](https://www.rfc-editor.org/info/rfc8032) — Edwards-Curve Digital Signature Algorithm (EdDSA) — S. Josefsson; I. Liusvaara — 2017
 - [RFC8174](https://www.rfc-editor.org/info/rfc8174) — Ambiguity of Uppercase vs Lowercase in RFC 2119 Key Words — B. Leiba — 2017
 - [RFC8410](https://www.rfc-editor.org/info/rfc8410) — Algorithm Identifiers for Ed25519, Ed448, X25519, and X448 for Use in the Internet X.509 Public Key Infrastructure — S. Josefsson; J. Schaad — 2018
-- [RFC8446](https://www.rfc-editor.org/info/rfc8446) — The Transport Layer Security (TLS) Protocol Version 1.3 — E. Rescorla — 2018
+- [RFC9846](https://www.rfc-editor.org/info/rfc9846) — The Transport Layer Security (TLS) Protocol Version 1.3 — E. Rescorla — 2026
 - [RFC8785](https://www.rfc-editor.org/info/rfc8785) — JSON Canonicalization Scheme (JCS) — A. Rundgren; B. Jordan; S. Erdtman — 2020
 - [RFC9180](https://www.rfc-editor.org/info/rfc9180) — Hybrid Public Key Encryption — R. Barnes; K. Bhargavan; B. Lipp; C. Wood — 2022
 - [MCP](https://modelcontextprotocol.io/specification/) — Model Context Protocol Specification — Model Context Protocol — n.d.

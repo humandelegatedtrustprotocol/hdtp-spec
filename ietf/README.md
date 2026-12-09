@@ -44,13 +44,22 @@ The workflow does not publish the PDF, push files, or submit to the IETF.
 
 ## Before submission
 
-The XML is a review draft, provisionally Experimental, not an IETF endorsement.
-Confirm the author contact and IPR terms, review references and diagrams, agree
-on IANA considerations, and set the submission date explicitly with
-`python3 ietf/build.py --ref <tag> --date YYYY-MM-DD`. Run the official
-renderer and [idnits](https://author-tools.ietf.org/idnits) before submitting.
+The generated RFCXML is an individual Internet-Draft with Experimental as the
+intended status, not an IETF endorsement. Confirm the public author email and
+submission rights under BCP 78 and BCP 79 before uploading. The tooling never
+publishes. Set the actual submission date and approved public email at build
+time; neither is inferred from GitHub or an inbox.
 
 ```sh
-xml2rfc --text dist/ietf/draft-agrawal-hdtp-00.xml
-xml2rfc --html dist/ietf/draft-agrawal-hdtp-00.xml
+python3 ietf/build.py --ref v1.0.1 --date YYYY-MM-DD --author-email ADDRESS
+python3 ietf/build.py --check --ref v1.0.1 --date YYYY-MM-DD --author-email ADDRESS
+npx @ietf-tools/idnits@3.4.0 dist/ietf/draft-agrawal-hdtp-00.txt
 ```
+
+The first numbered section is the Introduction. RFCXML resolves section numbers
+from anchors so the draft can add sections without changing the referenced
+protocol prose. Tables become labeled records in RFCXML so they fit in plain
+text. Long literal lines use reversible double-backslash folding (RFC 8792);
+unfold them before copying the original data. The PDF and website still use the
+canonical Markdown as written. The HTTP invitation media type is a future
+registration item, not a claim of registration by this draft.
