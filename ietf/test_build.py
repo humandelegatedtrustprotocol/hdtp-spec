@@ -6,6 +6,7 @@ from unittest.mock import patch
 from xml.etree import ElementTree as ET
 
 import build
+from visual import make_visual
 
 
 class DraftTemplateTest(unittest.TestCase):
@@ -22,6 +23,22 @@ class DraftTemplateTest(unittest.TestCase):
         ref = draft.find(".//xref[@target='s-13']")
         self.assertIsNotNone(ref)
         self.assertIsNone(ref.get("format"))
+
+    def test_visual_and_rfc_layout_share_sections_and_preserve_rich_content(self):
+        bundle, version = build.load_spec("HEAD", None)
+        now = date(2026, 12, 9)
+        xml = build.build_tree(bundle, version, now)
+        visual = build.build_tree(bundle, version, now, graphical=True)
+        self.assertEqual([(s.get("anchor"), s.findtext("name")) for s in xml.iter("section")],
+                         [(s.get("anchor"), s.findtext("name")) for s in visual.iter("section")])
+        projected = make_visual(visual, mark_must=True)
+        ids = [h["id"] for h in projected["headings"]]
+        self.assertLess(ids.index("references"), ids.index("appendix-a"))
+        self.assertIn('<h2 id="s1">2. Architecture</h2>', projected["html"])
+        self.assertIn('<a href="#s13">Section 14</a>', projected["html"])
+        self.assertIn('<div class="table-wrap">', projected["html"])
+        self.assertTrue(projected["diagrams"][0].startswith("flowchart "))
+        self.assertIn('<span class="must">MUST</span>', projected["html"])
 
     def test_literal_unfolding_preserves_the_original(self):
         marker = chr(92)
@@ -49,7 +66,11 @@ class DraftTemplateTest(unittest.TestCase):
                 template.replace("<spec-body />", "<spec-body />" + section),
                 encoding="utf-8")
             with patch.object(build, "HERE", template_dir):
-                draft = ET.fromstring(build.build(bundle, version, date(2026, 12, 8)))
+                now = date(2026, 12, 8)
+                draft = ET.fromstring(build.build(bundle, version, now))
+                graphical = make_visual(build.build_tree(bundle, version, now, graphical=True))
+                self.assertIn('id="example"', graphical["html"])
+                self.assertIn('Check <strong>both</strong> signatures.', graphical["html"])
         items = draft.findall("./middle/section[@anchor='example']/ul/li")
         self.assertEqual(["".join(item.itertext()) for item in items],
                          ["Check both signatures.", "One two"])

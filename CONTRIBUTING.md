@@ -51,7 +51,7 @@ requests and are reviewed by the maintainers (`MAINTAINERS.md`). How decisions a
 
 ## Getting set up
 
-Node 22 and `npm ci`. The whitepaper build needs a Chrome, which
+Node 22 and `npm ci`. The released web and PDF builds also need Python 3 and Pandoc 3. The whitepaper build needs a Chrome, which
 `puppeteer` downloads on install; `PUPPETEER_EXECUTABLE_PATH` points it at one already on the
 machine. `npm run spec:check` and `npm run schema:check` need the `hdtp-identity` checkout beside
 this one (or `HDTP_IDENTITY_DIR`); `npm run spec:check` needs the `hdtp-web-kit` checkout beside

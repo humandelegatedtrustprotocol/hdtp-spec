@@ -106,30 +106,27 @@ describe('the output', () => {
     assert.equal(meta.version, version)
     assert.equal(meta.date, date)
     assert.match(meta.date, /^\d{4}-\d{2}-\d{2}$/)
-    assert.equal(meta.generator, 'spec-html 3')
+    assert.equal(meta.generator, 'spec-html 4')
+    assert.equal(meta.layout, 'ietf')
   })
 
   it('is a fragment, not a page', () => {
     const html = read(out2, 'spec.html')
     assert.doesNotMatch(html, /<(html|head|body|!doctype)\b/i)
-    assert.ok(html.startsWith('<h2 id="introduction"'))
+    assert.ok(html.startsWith('<h2 id="abstract"'))
   })
 })
 
 describe('headings', () => {
-  it('each carry one id, unique, from the section number where there is one', () => {
+  it('retain the stable canonical IDs even when publication section numbers change', () => {
     const html = read(out2, 'spec.html')
-    const heads = [...html.matchAll(/<h([23]) id="([^"]*)"[^>]*>(.*?)<\/h\1>/g)].map((m) => ({ level: Number(m[1]), id: m[2], text: m[3] }))
-    assert.equal(heads.length, json(out2, 'meta.json').headings)
-    assert.equal(new Set(heads.map((h) => h.id)).size, heads.length, 'a duplicate heading id')
-    assert.equal(count(html, /<h[23]\b/g), heads.length, 'a heading without an id')
-    for (const h of heads) {
-      const text = h.text.replace(/<[^>]+>/g, '')
-      let m
-      if ((m = /^(\d+)\.(\d+)\s/.exec(text))) assert.equal(h.id, `s${m[1]}-${m[2]}`)
-      else if ((m = /^(\d+)\.\s/.exec(text))) assert.equal(h.id, `s${m[1]}`)
-      else if ((m = /^Appendix ([A-Z])\b/.exec(text))) assert.equal(h.id, `appendix-${m[1].toLowerCase()}`)
-    }
+    const ids = [...html.matchAll(/<h[2-6] id="([^"]*)"/g)].map(m => m[1])
+    assert.equal(ids.length, json(out2, 'meta.json').headings)
+    assert.equal(new Set(ids).size, ids.length, 'a duplicate heading id')
+    assert.equal(count(html, /<h[2-6]\b/g), ids.length, 'a heading without an id')
+    assert.match(html, /<h2 id="introduction">1\. Introduction<\/h2>/)
+    assert.match(html, /<h2 id="s1">2\. Architecture<\/h2>/)
+    assert.match(html, /<a href="#s13">Section 14<\/a>/)
     assert.equal(sectionId('2.1 Deriving the root from a passkey'), 's2-1')
     assert.equal(sectionId('14. Certificates'), 's14')
     assert.equal(sectionId('Appendix B: sealed-envelope test vectors'), 'appendix-b')
@@ -143,6 +140,20 @@ describe('headings', () => {
     assert.deepEqual(flat(toc).map((n) => ({ level: n.level, id: n.id })), heads)
     for (const n of toc) assert.equal(n.level, 2)
     for (const n of flat(toc)) for (const c of n.children) assert.equal(c.level, 3)
+  })
+
+  it('use the same numbered outline in web and print, with references before the appendices', () => {
+    const heads = s => [...s.matchAll(/<h[2-6] id="([^"]*)">([^<]+)<\/h[2-6]>/g)].map(m => [m[1], m[2]])
+    const web = heads(read(out2, 'spec.html'))
+    const printed = read(paper, 'hdtp-whitepaper.html')
+    const builtIn = new Set(['licence'])
+    assert.deepEqual(heads(printed).filter(([id]) => !builtIn.has(id)), web)
+    assert.ok(printed.indexOf('id="abstract"') < printed.indexOf('class="contents-title"'))
+    const ids = web.map(([id]) => id)
+    assert.ok(ids.indexOf('privacy') < ids.indexOf('iana'))
+    assert.ok(ids.indexOf('iana') < ids.indexOf('references'))
+    assert.ok(ids.indexOf('references') < ids.indexOf('appendix-a'))
+    assert.equal(json(paper, 'hdtp-whitepaper.meta.json').layout, 'ietf')
   })
 
   it("drop the spec's own table of contents", () => {

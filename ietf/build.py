@@ -155,6 +155,33 @@ def table(parent, data):
                     block(row, item)
 
 
+def graphical_table(parent, data):
+    """The graphical formats have resizable columns, so keep real tables."""
+    _, _caption, _cols, head, bodies, foot = data
+    table_el = elt(parent, "table")
+
+    def group(tag, rows):
+        if not rows:
+            return
+        group_el = elt(table_el, tag)
+        for _, cells in rows:
+            row = elt(group_el, "tr")
+            for _, _, rowspan, colspan, items in cells:
+                cell = elt(row, "th" if tag == "thead" else "td")
+                if rowspan != 1 or colspan != 1:
+                    raise ValueError("Unexpected spanning table cell")
+                if len(items) == 1 and items[0]["t"] in ("Plain", "Para"):
+                    inlines(cell, items[0]["c"])
+                else:
+                    for item in items:
+                        block(cell, item, graphical=True)
+
+    group("thead", head[1])
+    for _, _, subhead, body in bodies:
+        group("tbody", subhead + body)
+    group("tfoot", foot[1])
+
+
 def fold_literal(value, width=60):
     """Reversible RFC 8792 double-backslash wrapping, with space preserved."""
     lines = value.split("\n")
@@ -175,7 +202,7 @@ def fold_literal(value, width=60):
     return "\n".join(out)
 
 
-def block(parent, item):
+def block(parent, item, graphical=False):
     kind, val = item["t"], item.get("c")
     if kind in ("Para", "Plain"):
         inlines(elt(parent, "t"), val)
@@ -184,11 +211,13 @@ def block(parent, item):
         for li in val if kind == "BulletList" else val[1]:
             li_el = elt(list_el, "li")
             for b in li:
-                block(li_el, b)
+                block(li_el, b, graphical)
     elif kind == "CodeBlock":
         types = val[0][1]
-        literal = "\n" + fold_literal(val[1]) + "\n"
-        if "mermaid" in types:
+        literal = "\n" + (val[1] if graphical else fold_literal(val[1])) + "\n"
+        if graphical:
+            elt(parent, "sourcecode", literal, type=types[0] if types else "text")
+        elif "mermaid" in types:
             elt(parent, "t", "Diagram source (informative; Mermaid notation):")
             elt(parent, "artwork", literal, type="ascii-art")
         elif types and types[0] in {"json", "csv", "sh", "bash", "xml"}:
@@ -196,11 +225,11 @@ def block(parent, item):
         else:
             elt(parent, "artwork", literal)
     elif kind == "Table":
-        table(parent, val)
+        (graphical_table if graphical else table)(parent, val)
     elif kind == "BlockQuote":
         quote = elt(parent, "blockquote")
         for b in val:
-            block(quote, b)
+            block(quote, b, graphical)
     elif kind != "HorizontalRule":
         raise ValueError(f"Unsupported block: {kind}")
 
@@ -211,7 +240,7 @@ def section_at(parent, name, anchor, numbered=True):
     return s
 
 
-def body_file(parent, page_blocks, short, link):
+def body_file(parent, page_blocks, short, link, graphical=False):
     stack = []
     for item in page_blocks:
         if item["t"] == "Header":
@@ -229,7 +258,7 @@ def body_file(parent, page_blocks, short, link):
                 stack.pop()
             sec = section_at(stack[-1][1] if stack else parent, title, anchor)
             stack.append((level, sec))
-        elif short == "appendix-b-test-vectors" and item["t"] == "CodeBlock":
+        elif not graphical and short == "appendix-b-test-vectors" and item["t"] == "CodeBlock":
             original = item["c"][1]
             # The released appendix and the writable vector generator can diverge.
             # Bind to the original, not the current generator or mutable main.
@@ -239,7 +268,7 @@ def body_file(parent, page_blocks, short, link):
             e.tail = ". The SHA-256 digest below covers the JSON fence body, excluding the fences and the final newline."
             elt(stack[-1][1], "artwork", "\n" + hashlib.sha256(original.encode()).hexdigest() + "\n")
         else:
-            block(stack[-1][1], item)
+            block(stack[-1][1], item, graphical)
 
 
 def add_references(parent, groups):
@@ -261,7 +290,7 @@ def add_references(parent, groups):
                 elt(ref, "seriesInfo", name="DOI", value="10.17487/" + entry["id"])
 
 
-def build(bundle, version, doc_date, author_email=None):
+def build_tree(bundle, version, doc_date, author_email=None, graphical=False):
     commit, directory, files = (bundle[key] for key in ("commit", "dir", "files"))
     template = Template((HERE / "draft.xml").read_text(encoding="utf-8"))
     rfc = ET.fromstring(template.substitute(
@@ -293,7 +322,7 @@ def build(bundle, version, doc_date, author_email=None):
         raw = plain(b["c"]) if b["t"] == "Para" else ""
         if raw.startswith(("Version ", "The key words")):
             continue
-        block(intro, b)
+        block(intro, b, graphical)
     provenance = elt(intro, "t", f"This draft was compiled from HDTP {version} at ")
     elt(provenance, "eref", f"source commit {commit[:12]}", target=(
         BLOB_URL + f"{commit}/docs/specification/{directory}/index.md")).tail = "."
@@ -314,10 +343,10 @@ def build(bundle, version, doc_date, author_email=None):
         else:
             if appendices:
                 raise ValueError("The index places a body section after an appendix")
-            body_file(slots["spec-body"][1], page_blocks, Path(name).stem, link)
+            body_file(slots["spec-body"][1], page_blocks, Path(name).stem, link, graphical)
     add_references(slots["spec-references"][1], bundle["references"])
     for page in appendices:
-        body_file(slots["spec-appendices"][1], *page)
+        body_file(slots["spec-appendices"][1], *page, graphical=graphical)
     for parent, slot in slots.values():
         index = list(parent).index(slot)
         parent[index:index + 1] = list(slot)
@@ -327,6 +356,11 @@ def build(bundle, version, doc_date, author_email=None):
     for x in rfc.iter("xref"):
         if x.get("target") not in anchors:
             raise ValueError(f"Unresolved reference: {x.get('target')}")
+    return rfc
+
+
+def build(bundle, version, doc_date, author_email=None):
+    rfc = build_tree(bundle, version, doc_date, author_email)
     # Only element-only containers can gain whitespace. List items and blockquotes
     # can contain inline RFCXML, including meaningful spaces between adjacent tags.
     block_tags = {"rfc", "front", "abstract", "note", "middle", "back", "section",

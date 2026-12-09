@@ -63,3 +63,16 @@ text. Long literal lines use reversible double-backslash folding (RFC 8792);
 unfold them before copying the original data. The PDF and website still use the
 canonical Markdown as written. The HTTP invitation media type is a future
 registration item, not a claim of registration by this draft.
+
+## Graphical publication
+
+Released-spec PDF and web builds default to the same IETF outline as RFCXML,
+including the abstract, numbered sections, privacy and IANA considerations,
+references, and appendices. Edit `draft.xml` to change the layout of all three.
+The existing branded cover, fonts, diagrams and graphical tables stay in the
+PDF and web renderers. For durable links and requirement IDs, the web keeps
+the original canonical anchors even when the displayed section numbers change.
+The next-version editorial preview retains its working Markdown outline.
+
+All three formats need Python 3 and Pandoc. Install the Node dependencies for
+the web and PDF builds; only the IETF output also needs xml2rfc.

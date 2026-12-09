@@ -22,7 +22,7 @@
       <section anchor="attribution">
         <name>Source attribution</name>
         <spec-attribution />
-        <t>This Internet-Draft adapts the specification for RFCXML and replaces the Appendix B JSON with a source link and digest.</t>
+        <t>Appendix B identifies the published machine-readable test vectors for this release.</t>
       </section>
     </section>
     <spec-body />
