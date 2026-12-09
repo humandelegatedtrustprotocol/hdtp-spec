@@ -56,7 +56,7 @@ const diagramCount = sourceDiagrams.length
 
 /* ---------------------------------------------------------------- HTML */
 
-const mark = await readFile(resolve(root, 'site', 'brand', 'mark.svg'), 'utf8')
+const logo = await readFile(resolve(root, 'site', 'brand', 'hdt-protocol-inline.svg'), 'utf8')
 
 const LICENCE_TITLE = 'Licence and attribution'
 const toc = [...headings, { level: 2, id: 'licence', title: LICENCE_TITLE }].map(h =>
@@ -79,7 +79,7 @@ const page = `<!doctype html>
 </head>
 <body>
 <section class="cover">
-  <div class="brand">${mark}<span class="wordmark">HDTP</span></div>
+  <div class="brand" role="img" aria-label="HDT Protocol">${logo}</div>
   <div class="title-block">
     <div class="rule"></div>
     <p class="title">Human Delegated Trust</p>
