@@ -289,19 +289,7 @@ figure.diagram svg :is(path, line, rect, circle, ellipse, polygon, polyline) { v
   flex-direction: column;
   color: var(--ink);
 }
-.cover .brand {
-  display: flex;
-  align-items: center;
-  gap: 6mm;
-}
-.cover .brand svg { width: 28mm; height: 28mm; flex: none; }
-.cover .wordmark {
-  font-size: 44pt;
-  font-weight: 800;
-  letter-spacing: -0.045em;
-  line-height: 1;
-  color: var(--ink);
-}
+.cover .brand svg { display: block; width: 92mm; height: auto; max-width: 100%; }
 .cover .title-block { margin-top: auto; margin-bottom: 30mm; }
 .cover .rule {
   width: 26mm;

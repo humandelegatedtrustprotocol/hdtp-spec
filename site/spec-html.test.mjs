@@ -419,6 +419,14 @@ describe('the licence', () => {
     assert.doesNotMatch(read(out1, 'spec.html'), /class="licence"|creativecommons|CC BY/, 'the fixture has no LICENSE-docs')
   })
 
+  it('uses the HDT Protocol brand lockup on the whitepaper cover', () => {
+    const html = read(paper, 'hdtp-whitepaper.html')
+    const coverBrand = /<div class="brand" role="img" aria-label="HDT Protocol">([\s\S]*?)<\/div>/.exec(html)
+    assert.ok(coverBrand)
+    assert.equal(coverBrand[1], read(join(root, 'site', 'brand'), 'hdt-protocol-inline.svg'))
+    assert.doesNotMatch(html, /class="wordmark"/)
+  })
+
   it('is printed in the whitepaper and written into its document information, with the version of the header line', () => {
     const { version, date } = splitSpec(readSpec(root))
     const pdf = readFileSync(join(paper, 'hdtp-whitepaper.pdf'))
