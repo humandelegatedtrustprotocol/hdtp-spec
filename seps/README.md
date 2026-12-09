@@ -49,3 +49,11 @@ SEP it carries moves to `Final`, naming that version.
 | [0004](0004-a-removed-contacts-conversation-travels.md) | A removed contact's conversation travels in the export | Accepted |
 | [0005](0005-a-closed-envelope.md) | A closed envelope | Accepted |
 | [0006](0006-two-forms-of-a-thread-id.md) | Two forms of a `thread_id` | Accepted |
+| [0007](0007-a-sealing-key-of-its-own.md) | A sealing key of its own | Draft |
+| [0008](0008-the-current-chain-for-whoever-names-the-root.md) | The current chain for whoever names the root | Draft |
+| [0009](0009-the-card-as-a-pointer.md) | The card as a pointer | Draft |
+| [0010](0010-a-root-names-its-successor.md) | A root names its successor | Draft |
+| [0011](0011-the-transport.md) | The transport | Draft |
+| [0012](0012-a-statement-under-the-leaf-key.md) | A statement under the leaf key | Draft |
+| [0013](0013-a-root-from-a-keepsake.md) | A root from a keepsake | Draft |
+| [0014](0014-a-trustee-may-move-an-identity-to-a-new-root.md) | A trustee may move an identity to a new root | Draft |
