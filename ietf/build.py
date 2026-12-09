@@ -84,10 +84,7 @@ def inlines(node, items):
             sec, ref, apx = SEC.fullmatch(tok), RFC.fullmatch(tok), APX.fullmatch(tok)
             dest = ("s-" + sec[1].replace(".", "-") if sec else
                     "RFC" + ref[1] if ref else "appendix-" + apx[1].lower())
-            if sec or apx:
-                elt(node, "xref", tok, target=dest, format="none")
-            else:
-                elt(node, "xref", target=dest)
+            elt(node, "xref", target=dest)
             last = m.end()
         append(node, pending[last:])
         pending = ""
@@ -118,32 +115,64 @@ def inlines(node, items):
 
 
 def table(parent, data):
+    # Labeled records avoid the plaintext renderer's minimum widths for wide
+    # tables. Keep header text, row order, markup and empty cells.
     _, caption, _cols, head, bodies, foot = data
-    if caption[0] or caption[1]:
-        raise ValueError("Unexpected table caption")
-    t = elt(parent, "table")
-    def rows(where, records, head=False):
-        for _, cells in records:
-            tr = elt(where, "tr")
-            for _, _, rowspan, colspan, items in cells:
-                if rowspan != 1 or colspan != 1:
-                    raise ValueError("Unexpected spanning table cell")
-                c = elt(tr, "th" if head else "td")
-                if not items:
-                    append(c, "")
-                elif len(items) == 1 and items[0]["t"] in ("Plain", "Para"):
-                    inlines(c, items[0]["c"])
-                else:
-                    for item in items:
-                        block(c, item)
-    if head[1]:
-        rows(elt(t, "thead"), head[1], True)
+    if caption[0] or caption[1] or len(head[1]) != 1:
+        raise ValueError("Expected a single, uncaptioned table header")
+    def read_cell(cell):
+        _, _, rowspan, colspan, items = cell
+        if rowspan != 1 or colspan != 1:
+            raise ValueError("Unexpected spanning table cell")
+        return items
+    headers = [read_cell(c) for c in head[1][0][1]]
+    if any(h and (len(h) != 1 or h[0]["t"] not in ("Plain", "Para")) for h in headers):
+        raise ValueError("Expected inline table headers")
+    records = []
     for _, n, subhead, body in bodies:
-        if n:
+        if n or subhead:
             raise ValueError("Unexpected table row headers")
-        rows(elt(t, "tbody"), subhead + body)
-    if foot[1]:
-        rows(elt(t, "tfoot"), foot[1])
+        records.extend(body)
+    records.extend(foot[1])
+    listing = elt(parent, "ul", empty="true")
+    for _, cells in records:
+        if len(cells) != len(headers):
+            raise ValueError("Different table header and row widths")
+        row = elt(listing, "li")
+        for column, (header, cell) in enumerate(zip(headers, cells), 1):
+            label = elt(elt(row, "t"), "strong")
+            if header and header[0]["c"]:
+                inlines(label, header[0]["c"])
+            else:
+                label.text = f"Column {column}"
+            label.tail = ":"
+            items = read_cell(cell)
+            if len(items) == 1 and items[0]["t"] in ("Plain", "Para"):
+                label.tail += " "
+                inlines(row[-1], items[0]["c"])
+            else:
+                for item in items:
+                    block(row, item)
+
+
+def fold_literal(value, width=60):
+    """Reversible RFC 8792 double-backslash wrapping, with space preserved."""
+    lines = value.split("\n")
+    if not any(len(line) > width for line in lines):
+        return value
+    marker = chr(92)
+    if width < 37 or "\t" in value:
+        raise ValueError("RFC 8792 wrapping needs a sufficient width and spaces, not tabs")
+    if any(a.endswith(marker) and b.lstrip(" ").startswith(marker)
+           for a, b in zip(lines, lines[1:])):
+        raise ValueError("Literal already contains an ambiguous RFC 8792 continuation")
+    out = [f"NOTE: '{marker * 2}' line wrapping per RFC 8792", ""]
+    for line in lines:
+        while len(line) > width:
+            out.append(line[:width - 1] + marker)
+            line = marker + line[width - 1:]
+        out.append(line)
+    return "\n".join(out)
 
 
 def block(parent, item):
@@ -158,13 +187,14 @@ def block(parent, item):
                 block(li_el, b)
     elif kind == "CodeBlock":
         types = val[0][1]
+        literal = "\n" + fold_literal(val[1]) + "\n"
         if "mermaid" in types:
             elt(parent, "t", "Diagram source (informative; Mermaid notation):")
-            elt(parent, "artwork", "\n" + val[1] + "\n", type="ascii-art")
+            elt(parent, "artwork", literal, type="ascii-art")
         elif types and types[0] in {"json", "csv", "sh", "bash", "xml"}:
-            elt(parent, "sourcecode", "\n" + val[1] + "\n", type=types[0])
+            elt(parent, "sourcecode", literal, type=types[0])
         else:
-            elt(parent, "artwork", "\n" + val[1] + "\n")
+            elt(parent, "artwork", literal)
     elif kind == "Table":
         table(parent, val)
     elif kind == "BlockQuote":
@@ -231,12 +261,18 @@ def add_references(parent, groups):
                 elt(ref, "seriesInfo", name="DOI", value="10.17487/" + entry["id"])
 
 
-def build(bundle, version, doc_date):
+def build(bundle, version, doc_date, author_email=None):
     commit, directory, files = (bundle[key] for key in ("commit", "dir", "files"))
     template = Template((HERE / "draft.xml").read_text(encoding="utf-8"))
     rfc = ET.fromstring(template.substitute(
         draft=DRAFT, version=version, year=doc_date.year,
         month=calendar.month_name[doc_date.month], day=doc_date.day))
+
+    if author_email:
+        author = rfc.find("./front/author")
+        if author is None or author.find("address") is not None:
+            raise ValueError("Expected one draft author without a template address")
+        elt(elt(author, "address"), "email", author_email)
 
     # Expand each template slot in place so its surrounding sections determine order.
     slots = {}
@@ -314,9 +350,12 @@ def main():
     p.add_argument("--ref", default="HEAD", help="Git commit or tag (default: HEAD)")
     p.add_argument("--version", help="Released X.Y directory (default: newest at --ref)")
     p.add_argument("--date", type=date.fromisoformat, help="Draft date (default: commit date, UTC)")
+    p.add_argument("--author-email", help="Confirmed public address for the Datatracker author")
     p.add_argument("--out", type=Path, default=REPO / "dist" / "ietf", help="Output directory")
     p.add_argument("--check", action="store_true", help="Verify an existing draft and render it to text and HTML with xml2rfc")
     args = p.parse_args()
+    if args.author_email and not re.fullmatch(r"[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+", args.author_email):
+        p.error("--author-email must be an email address")
     out = args.out.resolve()
     if out.is_relative_to(REPO) and not out.is_relative_to(REPO / "dist"):
         p.error("--out must be under dist/ or outside the repository")
@@ -326,7 +365,7 @@ def main():
     target = out / f"{DRAFT}.xml"
     if target.is_symlink():
         p.error("refusing to write or read a symbolic-link output file")
-    content = build(bundle, version, doc_date)
+    content = build(bundle, version, doc_date, args.author_email)
     if args.check:
         if not target.is_file() or target.read_bytes() != content.encode("utf-8"):
             raise SystemExit(f"{target}: not synchronized; build before checking")
@@ -334,6 +373,10 @@ def main():
         if bundle["attribution"] not in paragraphs:
             raise SystemExit(f"{target}: missing the source release's attribution")
         subprocess.run(["xml2rfc", "--no-network", "--text", "--html", str(target)], check=True)
+        lines = target.with_suffix(".txt").read_text(encoding="utf-8").splitlines()
+        overlong = [i for i, line in enumerate(lines, 1) if len(line) > 72]
+        if overlong:
+            raise SystemExit(f"{target.name}: lines over 72 columns: {overlong}")
         print(f"{target.name}: reproducible, attributed, and rendered to text and HTML")
     else:
         out.mkdir(parents=True, exist_ok=True)
