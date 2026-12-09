@@ -11,9 +11,8 @@
 // Written into <dir>:
 //   spec.html    the whole spec as one fragment: no <html>, <head> or <body>; the site wraps it.
 //                Headings start at h2 with stable ids from the section number — §2 is #s2,
-//                §2.1 is #s2-1, "Appendix B" is #appendix-b, the preamble is #introduction
-//                (its heading is synthesized, as in the whitepaper); anything else takes its
-//                slug. Every MUST and MUST NOT in prose is <span class="must">. Mermaid blocks
+//                §2.1 is #s2-1, "Appendix B" is #appendix-b, the introduction is #introduction. For releases, the displayed numbering
+//                follows the IETF outline; canonical IDs are unchanged. Every MUST and MUST NOT in prose is <span class="must">. Mermaid blocks
 //                are <figure class="diagram"> holding a pre-rendered inline SVG that carries
 //                classes only — no <style>, no style= attribute, no paint or font attribute,
 //                no HTML inside the drawing, no font fetched — so the site's stylesheet owns
@@ -57,12 +56,14 @@ import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { licence } from './licence.mjs'
-import { esc, renderSpec, slugify, splitSpec } from './markdown.mjs'
+import { esc, slugify, splitSpec } from './markdown.mjs'
 import { FONT, installMermaid, launch } from './mermaid.mjs'
 import { identityDir } from './siblings.mjs'
 import { loadSpecBundleAt, renderableSpec } from './spec-source.mjs'
 
-export const GENERATOR = 'spec-html 3'
+import { specLayout } from './spec-layout.mjs'
+
+export const GENERATOR = 'spec-html 4'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -430,8 +431,8 @@ export async function build({ ref, out, version: dir, musts, contract = CONTRACT
 
   const { version, date, revisionNote, body } = splitSpec(spec)
   const rights = licence((p) => tree.has(p) ? git('show', `${commit}:${p}`) : null, { version, date })
-  const { html, headings } = renderSpec(body, { slugify: sectionId, must: true })
-  const sources = [...body.matchAll(/^```mermaid\n([\s\S]*?)\n```/gm)].map((m) => m[1])
+  const { html, headings, diagrams: sources, layout } = specLayout(bundle,
+    { version, date, revisionNote, body }, rights, { slugify: sectionId, must: true })
   const figures = html.match(/<figure class="diagram"><pre class="mermaid">[\s\S]*?<\/pre><\/figure>/g) ?? []
   if (figures.length !== sources.length) throw new Error(`${sources.length} mermaid blocks in the text, ${figures.length} figures in the HTML`)
 
@@ -520,15 +521,18 @@ export async function build({ ref, out, version: dir, musts, contract = CONTRACT
   const problems = auditFragment(fragment, contract)
   if (problems.length) throw new Error(`the fragment fails its own audit:\n  ${problems.join('\n  ')}`)
 
-  const toc = []
+  const toc = [], stack = []
   for (const h of headings) {
     const node = { level: h.level, text: h.title, id: h.id, children: [] }
-    if (h.level === 2 || !toc.length) toc.push(node); else toc.at(-1).children.push(node)
+    while (stack.length && stack.at(-1).level >= node.level) stack.pop()
+    const siblings = stack.at(-1)?.children ?? toc
+    siblings.push(node)
+    stack.push(node)
   }
   const loaded = loadRegistry(musts)
   const sentences = mustsOf(body, loaded?.registry)
   const meta = {
-    generator: GENERATOR,
+    generator: GENERATOR, layout,
     ref, commit, referencesCommit: bundle.referenceRef, dir, version, date, revision_note: revisionNote ?? null,
     headings: headings.length,
     diagrams: drawings.length,

@@ -14,10 +14,11 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { licence, pdfProblems } from './licence.mjs'
-import { esc, renderSpec, splitSpec } from './markdown.mjs'
+import { esc, splitSpec } from './markdown.mjs'
 import { launch, installMermaid } from './mermaid.mjs'
 import { withInfo } from './pdf.mjs'
 import { loadSpecBundleAt, renderableSpec } from './spec-source.mjs'
+import { specLayout } from './spec-layout.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const { values: opts } = parseArgs({ options: {
@@ -40,15 +41,6 @@ const spec = renderableSpec(bundle)
 // contents carry real page numbers.
 const { version, date, revisionNote, body } = splitSpec(spec)
 
-let specHtml, headings
-try {
-  ({ html: specHtml, headings } = renderSpec(body, { idPrefix: 's-' }))
-} catch (e) {
-  console.error(e.message)
-  process.exit(1)
-}
-const diagramCount = (body.match(/^```mermaid/gm) || []).length
-
 // Use the same committed source for the protocol text and its licence.
 const git = (...args) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', maxBuffer: 1 << 26 })
 const tree = new Set(git('ls-tree', '-r', '--name-only', bundle.commit).trim().split('\n'))
@@ -57,6 +49,10 @@ if (!rights) {
   console.error('LICENSE-docs is missing: the whitepaper has no licence to print')
   process.exit(1)
 }
+
+const { html: specHtml, frontHtml, bodyHtml, headings, diagrams: sourceDiagrams, layout } = specLayout(
+  bundle, { version, date, revisionNote, body }, rights, { idPrefix: 's-' })
+const diagramCount = sourceDiagrams.length
 
 /* ---------------------------------------------------------------- HTML */
 
@@ -96,6 +92,7 @@ const page = `<!doctype html>
   </div>
 </section>
 <section class="front">
+  ${frontHtml ? `<div class="doc">${frontHtml}</div>` : ''}
   <div class="about">
     <p class="about-title">About this document</p>
     <p>This is the normative specification of HDTP, the Human Delegated Trust
@@ -109,7 +106,7 @@ ${toc}
   </ol></nav>
 </section>
 <article class="doc">
-${specHtml}
+${bodyHtml ?? specHtml}
 </article>
 <section class="colophon">
   <h2 id="licence">${esc(LICENCE_TITLE)}</h2>
@@ -229,7 +226,7 @@ try {
     // A break at every section left pages nearly empty, and one before §13 left a page
     // carrying three lines.
     for (const h2 of document.querySelectorAll('.doc h2')) {
-      if (/^(Introduction|Appendix)/.test(h2.textContent.trim())) h2.classList.add('newpage')
+      if (/^(?:1\.\s+)?Introduction|^Appendix/.test(h2.textContent.trim())) h2.classList.add('newpage')
     }
     // Auto table layout splits property and tool names mid-token and starves the argument
     // column, so each table shape gets fixed column widths (percent), keyed by its header row.
@@ -432,7 +429,7 @@ try {
   const bytes = pdf.length
   const metaPath = pdfPath.replace(/\.pdf$/, '.meta.json')
   await writeFile(metaPath, JSON.stringify({
-    version, date, pages, headings: headings.length, diagrams: rendered, bytes,
+    version, date, layout, pages, headings: headings.length, diagrams: rendered, bytes,
     commit: bundle.commit, referencesCommit: bundle.referenceRef,
     status: version.includes('-draft') ? 'draft' : 'released',
   }) + '\n')
