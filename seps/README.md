@@ -49,3 +49,4 @@ SEP it carries moves to `Final`, naming that version.
 | [0004](0004-a-removed-contacts-conversation-travels.md) | A removed contact's conversation travels in the export | Accepted |
 | [0005](0005-a-closed-envelope.md) | A closed envelope | Accepted |
 | [0006](0006-two-forms-of-a-thread-id.md) | Two forms of a `thread_id` | Accepted |
+| [0017](0017-passkey-prf-optional.md) | A passkey without PRF still makes a wallet | Draft |
