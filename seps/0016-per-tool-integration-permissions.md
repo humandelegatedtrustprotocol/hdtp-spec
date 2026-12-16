@@ -51,14 +51,27 @@ and this text follows the paragraph on tool names:
 
 ## Wire
 
-No break. Permission names already travel as strings in `redeem_invite`'s result, in
-`contact_accepted` and in the export's `permissions` and `their_permissions` (§9.2), and a 1.0 peer
-treats a name it does not recognise as informative: the §9.2 writer drops non-§8 names from
-`their_permissions`, and nothing else acts on them. A 1.0 host that imports an export holding
-per-tool grants keeps them in `permissions` but, not knowing them, enforces none: the contact loses
-those tools there until the owner grants `integration.<slug>` or the host is upgraded. A 1.1 writer
-**MUST** keep per-tool names in `their_permissions`. `X-HDTP-VERSION`, `v` and `hdtp_export` are
-unchanged; the schema's permission strings gain a pattern for the new form.
+No break on the live protocol. Permission names already travel as strings in `redeem_invite`'s
+result and in `contact_accepted`, and a 1.0 peer treats a name it does not recognise as informative.
+
+**The export is the one place a 1.0 host cannot follow.** §9.2 says `permissions` holds names of §8,
+and a 1.0 importer refuses the whole file for a row that breaks its column; a writer also drops
+non-§8 names from `their_permissions`, and an importer refuses a file that breaks that as hostile. A
+book or archive holding a per-tool name is therefore refused whole by a 1.0 host, contacts and
+conversations with it. So:
+
+> A 1.1 writer **MUST** keep per-tool names in `permissions` and `their_permissions`. When the
+> person exports for a host that speaks only 1.0, the writer **MUST** offer a **1.0 export** instead:
+> it leaves every per-tool name out of both columns, never widens one to `integration.<slug>`, and
+> **MUST** list for the person, before writing the file, each contact and the tools that contact
+> loses in it. A writer **MUST NOT** produce a 1.0 export silently, and **MUST NOT** call a file
+> holding a per-tool name a 1.0 file.
+
+A 1.0 export is a valid 1.0 file and imports anywhere; the contacts it narrows can be granted their
+tools again on the new host. `X-HDTP-VERSION`, `v` and `hdtp_export` are unchanged, since a 1.1 file
+differs only in the strings its permission columns may hold; the schema's permission strings gain a
+pattern for the new form. Whether a 1.1 export should carry a marker that tells a 1.0 importer why it
+refuses is an open question.
 
 ## Security
 
@@ -83,9 +96,12 @@ property.
 1. Should a 1.1 host, on a newly exposed tool, withhold it from `integration.<slug>` holders until
    the owner confirms, rather than only telling the owner?
 2. Should `tools/list` let a contact see which grant a tool came from?
+3. Should a 1.1 export carry a marker, such as a manifest field, so a 1.0 importer that refuses it can
+   tell the person why? §9.2's manifest has exactly the members it lists, so the marker could only help
+   hosts from 1.1 on.
 
 ## Evidence
 
-To come before acceptance: vectors for tool-name normalisation of per-tool permissions, an export
-round trip through a 1.0 reader, and a gateway branch enforcing both forms. The gateway already
+To come before acceptance: vectors for tool-name normalisation of per-tool permissions, a 1.0 export accepted by a 1.0
+importer and a 1.1 file it refuses, the writer's report of what a 1.0 export leaves out, and a gateway branch enforcing both forms. The gateway already
 resolves `integration.<slug>` in one place (its contact presets), which is where the check lands.
