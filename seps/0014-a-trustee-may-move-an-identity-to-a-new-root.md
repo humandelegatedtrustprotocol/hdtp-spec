@@ -254,7 +254,11 @@ refresh. An unsigned, expired or unverifiable answer is shown as "not confirmed"
 One procedure for the push and the pull.
 
 1. **Before any signature.** The statement's old root is a root this host has pinned, and the pinned
-   succession value names a trustee. Then the bounds: the byte caps, at most 4 delegations, and, for a
+   succession value names a trustee; or, while the host follows a lineage through more than one switch,
+   the new root of the statement it verified just before in this same procedure, which carries that
+   pinned trustee value forward. A contact that missed R0→R1 and R1→R2 thus verifies R0→R1 against its
+   pin, then R1→R2 against R1 as step 3 already allows, and applies nothing until step 4 reaches the
+   newest root. Then the bounds: the byte caps, at most 4 delegations, and, for a
    pushed statement, the guest budget of §12. An SLH-DSA signature is 7,856 bytes and the caller is not
    yet known.
 2. **The trustee's key.** Walk from the pinned first record to the signing key through the trustee's
@@ -262,7 +266,10 @@ One procedure for the push and the pull.
    trustee that has handed over, and never from the caller alone, who could leave a rotation out. A first
    record that does not hash to the pinned value is refused. The algorithm is the record's, never one the
    statement names.
-3. **The statement.** Its signature under that key; its old root equal to the pinned root, or to the new
+3. **The statement.** Its signature under that key, or under an earlier key of the history walked in
+   step 2 when step 4's fresh answer, signed by the current key, lists this statement's hash on the
+   lineage's current path, so a rotation does not strand a switch the trustee still stands by while a
+   switch it no longer lists counts for nothing; its old root equal to the pinned root, or to the new
    root of the previous statement in this lineage; the pinned lineage id; a serial above the highest the
    host holds for this contact.
 4. **The newest state, not the statement handed over.** The host fetches afresh the bucket answer for
@@ -485,7 +492,8 @@ Each quotes the sentence it changes or the sentence after which it is written (h
    **MUST** accept the leaf as a leaf and show the contact as contested. At `certificates.md:61`, as
    above.
 5. A host **MUST NOT** verify a switch statement's signature unless its old root is pinned and the
-   pinned value names a trustee, and the bounds hold. At `certificates.md:47`:
+   pinned value names a trustee, or is the new root of a statement it has just verified in the same run
+   from such a pin, and the bounds hold. At `certificates.md:47`:
    "When the verifier already holds a fingerprint for the identity in question — … — the two **MUST** be
    equal."
 6. A host **MUST** take the trustee's key only by walking from the pinned first record through the
@@ -701,7 +709,8 @@ new category `trustee`, with the attacker's identity and keys new every run:
 4. a leaf naming a trustee, returned without the trustee's acceptance: refused by the wallet;
 5. a switch statement under a trustee whose first record does not hash to the pinned value (the forger's
    own well-formed key and history): refused at step 2;
-6. a switch signed by the trustee's key before a rotation the history shows: refused;
+6. a switch signed by the trustee's key before a rotation the history shows, which the fresh answer
+   under the current key does not list: refused;
 7. a rotation to a key that was not committed: refused;
 8. a delegation signed by a voided key: refused;
 9. a history with a rotation left out: refused;
@@ -727,8 +736,11 @@ Each is shown red against a verifier or wallet without the matching MUST.
 
 **The controls that must get through**, run last because they change the pin: a valid switch from the
 pinned trustee's current key, confirmed by its fresh answer, moves the contact; then a valid switch
-signed by the standby after a delegation from the pinned record, which moves it again. A probe of this
-round passed both against a scratch verifier (Evidence).
+signed by the standby after a delegation from the pinned record, which moves it again. Two more, on
+contacts of their own: a switch signed before a rotation that the fresh answer under the rotated key
+still lists, which moves the contact; and a contact pinned to R0 that missed R0→R1 and R1→R2, which
+verifies both and moves to R2 in one step. A probe of an earlier round passed the first two
+against a scratch verifier (Evidence); the last two are new and not yet run.
 
 ## Alternatives
 
