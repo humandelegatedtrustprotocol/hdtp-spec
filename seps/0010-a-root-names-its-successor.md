@@ -96,7 +96,7 @@ The leaf column of §14.1's table gains one row; the root column has none:
 | | Root | Leaf |
 |---|---|---|
 | succession (OID to be assigned) | — | non-critical; exactly once; the value below |
-| replaces (OID to be assigned) | — | non-critical; only in a leaf whose issuer is a successor root: the fingerprint of the root it replaced, as 32 bytes |
+| replaces (OID to be assigned) | — | non-critical; in every leaf whose issuer is a successor root, and only there: the fingerprint of the root it replaced, as 32 bytes |
 
 The succession value is a DER `CHOICE`:
 
@@ -111,8 +111,8 @@ The 32 bytes are the bytes a fingerprint encodes (`identity.md:6`), so the value
 and not by a certificate: the successor's certificate does not exist until activation. The `CHOICE` is
 the place later proposals may extend; until one does, any other alternative is outside the profile.
 With a placeholder object identifier whose encoding takes 22 bytes, the extension is 28 bytes for
-`none` and 60 for a successor (measured). The `replaces` extension added 61 bytes to the activation leaf
-built for the size table below (computed with it, its encoding hypothetical).
+`none` and 60 for a successor (measured). The `replaces` extension adds 61 bytes to every leaf under a
+successor, as built for the size table below (computed with it, its encoding hypothetical).
 
 ### A successor root (new section 2.3)
 
@@ -141,6 +141,10 @@ Proposed text:
 > the new chain as it serves a renewal (§2). A successor does not extend an identity: a wallet **MUST
 > NOT** activate a successor for a root that has passed its `notAfter`, and the successor's `notAfter`
 > is no later than the replaced root's.
+>
+> Every leaf a wallet issues under a successor root, renewals included, **MUST** carry `replaces`
+> naming the root it replaced, so that a contact that missed the activation can still follow from
+> whichever of those leaves reaches it first; a later chain is then the activation for that contact.
 
 ### What a contact keeps, and when it follows (§14.3)
 
@@ -213,8 +217,8 @@ the successor's public key once when it commits: key generation took 19.6 ms in 
 | Object (measured or computed, as marked) | Size | Cap today | Where the cap is |
 |---|---|---|---|
 | SLH-DSA-SHA2-128s root certificate | 8,121 bytes DER, 10,828 base64url characters (computed: DER built with a placeholder signature of FIPS 205's length) | 4,096 bytes a certificate; 4,096 characters for `root_cert` | `errors-limits-conformance.md:38`; hdtp-identity `x509.rs:17`, enforced at `:419`; `go/x509.go:29`, at `:603`; `root_cert` at `signing.rs:25`, `go/signing.go:24`, `contract/contract.json:528`, `hosting.md:55` |
-| A leaf under the successor (an Ed25519 leaf key with a SEP-0007 sealing key, succession `none`, signed by the successor) | 9,531 bytes (X-Wing) or 9,980 (MLKEM1024-P384); the activation leaf, with `replaces`, 9,592 or 10,041 (computed, as above); 32 more with a successor value instead of `none` | 4,096 bytes | as above |
-| Activation chain | 17,713 to 18,162 bytes DER, 23,618 to 24,216 base64url characters; a later chain under the successor, without `replaces`, 17,652 to 18,101 bytes, 23,536 to 24,135 characters (computed) | 2 × 4,096 bytes | as above |
+| A leaf under the successor (an Ed25519 leaf key with a SEP-0007 sealing key, succession `none`, signed by the successor) | 9,592 bytes (X-Wing) or 10,041 (MLKEM1024-P384), `replaces` included, since every leaf under a successor carries it (computed, as above); 32 more with a successor value instead of `none` | 4,096 bytes | as above |
+| Activation chain | 17,713 to 18,162 bytes DER, 23,618 to 24,216 base64url characters, and the same for every later chain under the successor, which also carries `replaces` (computed) | 2 × 4,096 bytes | as above |
 | The 2.0 CSR | 1,493 bytes, 1,991 characters (X-Wing); 1,942 and 2,590 (MLKEM1024-P384) (measured) | 4,096 characters | `signing.rs:22`, `contract/contract.json:525`, `hosting.md:52`; unchanged by this SEP |
 | A signing request under a successor | `csr` plus `root_cert`: 12,819 to 13,418 characters (computed) | the wallet's host bounds the whole body: "(16 KiB, by bytes)" | the comment at `signing.rs:19-20` |
 | The wallet's answer, a URL fragment `chain=<leaf>.<root>` | 23,536 to 24,216 characters (computed) | none written | `hosting.md:66`; not measured in any browser |
@@ -467,7 +471,9 @@ red against a verifier without the matching MUST, 16 to 18 against a wallet with
 accepted with no event; it runs first and changes only the pinned leaf. Then, run last because it
 changes the pin: a true activation, the successor's root certificate and a leaf under it naming the
 pinned root, offered at the pinned endpoint to a contact that holds the matching value. It is taken; the
-new root is pinned, the old one kept as a former root, and the owner is shown the change.
+new root is pinned, the old one kept as a former root, and the owner is shown the change. A third
+control, run on a second contact that missed the activation: a renewed leaf under the successor,
+carrying `replaces`, offered as that contact's first sight of the successor, is taken the same way.
 
 ## Alternatives
 
@@ -574,7 +580,7 @@ its gate, the Go port with the long run included. The vectors are generated by R
 `vectors/check.mjs` holds the block to both. The seed's own generation needs an SLH-DSA implementation
 that Node 22.23.5 does not have (the choice under Dependencies).
 
-**Intrusion scenarios.** The eighteen above and the two controls, in the seed and in the identity core's
+**Intrusion scenarios.** The eighteen above and the three controls, in the seed and in the identity core's
 intrusion suite by name.
 
 **Implementations.** None is built. When this SEP is accepted:
