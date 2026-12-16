@@ -71,6 +71,7 @@ does not restate them. It treats them as its child SEPs where they fit:
 | SEP-0012, a statement under the leaf key | M6: the request binding the A2A bearer token builds on |
 | SEP-0013, a root from a keepsake | beside SEP-0017, a second way to keep a root without PRF |
 | SEP-0014, a trustee may move an identity | outside this plan; decided on its own |
+| SEP-0018, platforms, and a key for each purpose | M2: platform IDs and epochs, per-platform newest-wins, key credentials, an optional TLS leaf, endpoint descriptors, sealing-key retention, moving an agent between platforms |
 
 Where one of them and a later SEP of this plan disagree, the plan follows whichever is accepted.
 
@@ -146,9 +147,9 @@ Covered by principle 6. Each child SEP adds its own §14.5 rows and intrusion sc
 | Milestone | Release | Contents |
 |---|---|---|
 | M0 | none | This SEP accepted; the design north star rewritten |
-| M1 | 1.1 | Per-tool integration permissions (SEP-0016); a passkey PRF optional (SEP-0017, beside SEP-0013); a runnable conformance suite started |
-| M2 | 2.0 draft | Platform IDs and concurrent hosting leaves, per-platform pins and routing, the card as a pointer and its chain fetch (SEP-0008, SEP-0009), key separation, versioned suite identifiers, 1.0 compatibility |
-| M3 | 2.0 draft | Agent authority and delegation grants, attenuation, proof of possession, recipient opt-in, short-lived grants, delegated context for Cedar policy, new limits in §12 |
+| M1 | 1.1 | Per-tool integration permissions (SEP-0016); a passkey PRF optional (SEP-0017, beside SEP-0013); a runnable conformance suite started, with a device matrix for wallets (passkey PRF support, platform key stores, browsers) run on real hardware |
+| M2 | 2.0 draft | Platform IDs and concurrent hosting leaves, per-platform pins and routing, the card as a pointer and its chain fetch (SEP-0008, SEP-0009), key separation and sealing-key retention (SEP-0018), versioned suite identifiers, 1.0 compatibility |
+| M3 | 2.0 draft | Agent authority and delegation grants, signed execution receipts (what an agent did, under which grant, signed by its key and kept by the person), attenuation, proof of possession, recipient opt-in, short-lived grants, delegated context for Cedar policy, new limits in §12 |
 | M4 | 2.0 | Signed revocation records and their delivery; renewal |
 | M5 | 2.0 and 2.1 | Hybrid sealing (SEP-0007); hybrid signatures and a post-quantum root key bound to an existing root after |
 | M6 | 2.x | A2A binding with HDTP-signed, request-bound bearer tokens, on SEP-0012's statement; a registry of protocol parameters |
