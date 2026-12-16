@@ -95,8 +95,11 @@ under a TLS leaf's key.
 Leaving a platform is §9's leaving, for that platform only: its host destroys its keys and records, the
 leaf runs out, and no sibling platform changes. A **reset** is the wallet issuing the platform's host a
 new leaf at epoch + 1; the host then re-issues every credential it holds. Every contact that sees the
-new leaf refuses everything bound to the old epoch at once, which a renewal (same epoch) does not
-achieve for credentials that are still within their own validity. A reset reaches only contacts that
+new leaf refuses everything bound to the old epoch at once. A renewal also ends the old leaf's
+credentials, since they no longer chain to the leaf a verifier holds (below); what a reset adds is
+that a verifier refuses every leaf, credential and descriptor of a lower epoch whatever its dates,
+so nothing the old hosting key signed, before or after the reset, can come back, and a descriptor's
+sequence (below) starts again. A reset reaches only contacts that
 talk to the platform after it, as a renewal does (§14.3); signed revocation (SEP-0015, M4) is what will
 reach the rest.
 
@@ -122,14 +125,23 @@ SEP-0012's statement:
 | `nbf`, `exp` | integer seconds; `exp − nbf` at most 30 days, **RECOMMENDED** 24 hours; `exp` no later than the hosting leaf's `notAfter` |
 | `jti` | 16 random bytes, base64url |
 
-The claims are canonical JSON (RFC 8785), as §13.1 already uses. A verifier accepts a key credential
-only when its hosting leaf is the one it holds for that platform (or newer, by §14.3), the epoch is that
-platform's current one, the signature verifies under the hosting leaf's key, the purpose is the one the
-use requires, and the time is within `nbf` and `exp`. Unknown claims are refused, not ignored.
+The claims are canonical JSON (RFC 8785), as §13.1 already uses. A key credential always travels with
+the chain of the leaf that issued it. A verifier first applies §14.3 to that leaf, so a credential that
+arrives with a renewal updates the pin; it then accepts the credential only when its `kid` names the
+leaf it now holds for that platform, the epoch is that platform's current one, the signature verifies
+under that leaf's key, the purpose is the one the use requires, and the time is within `nbf` and
+`exp`. A credential issued by an earlier leaf of the platform is refused, even within its own `nbf`
+and `exp`. A host therefore **MUST** issue new credentials for every key it holds when its hosting
+leaf renews, and use them from the moment it serves the new leaf; issuing one is a signature, not a
+wallet ceremony. Unknown claims are refused, not ignored.
 
-In 2.0, an envelope's `sig` (§13.1) is made by a `sign` key, and the envelope's sender certificates
-(§13.2) carry its key credential beside the chain. The hosting leaf's key **MUST NOT** sign envelopes,
-requests or statements, and **MUST NOT** be held by a TLS terminator. A host **SHOULD** keep it apart
+In 2.0 a `sign` key makes every signature a host's peers verify: an envelope's `sig` (§13.1), a card's
+`card_sig` (§3), and a statement under SEP-0012. Each travels with that key's credential beside the
+chain: in an envelope's sender certificates (§13.2), and wherever a card is served (`get_card`,
+`redeem_invite`, the invite landing of §4) as a new member `card_cred` beside `card_sig` and `chain`.
+A verifier of a card validates the chain (§14.2), then the credential, then `card_sig` under the
+credential's key; a refresh (§14.3) does the same. The hosting leaf's key **MUST NOT** sign envelopes,
+cards, requests or statements, and **MUST NOT** be held by a TLS terminator. A host **SHOULD** keep it apart
 from the keys it certifies: in a hardware or cloud key store where it has one, and at least never in
 the process that serves requests.
 
@@ -140,8 +152,10 @@ another protocol publishes a **descriptor**, a compact JWS signed by the hosting
 `typ` `hdtp-endpoint+jws` and the claims `root`, `platform`, `epoch`, `protocol` (`a2a` is the first
 value; the registry is SEP-0015's M6), `endpoint` (an `https` URL in §14.1's normal form, under the
 same address guard as §3), `seq` (an integer that only increases), `nbf` and `exp` (at most the hosting
-leaf's `notAfter`). A verifier keeps the highest `seq` it has seen per (root, platform, protocol) and
-refuses a lower one. A descriptor grants nothing: it says where a platform answers, and every call there
+leaf's `notAfter`). Descriptors are ordered by (`epoch`, `seq`): a verifier keeps, per (root, platform,
+protocol), the highest pair it has seen and refuses a lower one, so a descriptor at a new epoch
+replaces any of an older epoch whatever its `seq`, and a sequence the old key pushed high before a
+reset holds nothing back after it. A descriptor grants nothing: it says where a platform answers, and every call there
 still proves its keys.
 
 ### Sealing keys and their retirement (§9, §13.5)
@@ -165,6 +179,7 @@ carries no key material. Whether contacts see the moved agent as the same agent 
 
 A generation, carried by whichever 2.0 SEP is accepted first (SEP-0007 as drafted): `X-HDTP-VERSION`,
 `v` and `hdtp_export` move to 2. New: the leaf extension, the TLS leaf, key credentials, descriptors,
+`card_cred` beside `card_sig` wherever a card is served,
 an envelope's sender certificates carrying a key credential.
 
 **1.0 contacts.** A 1.0 verifier refuses a 2.0 leaf (§14.1's exact profile). A person who keeps 1.0
@@ -182,7 +197,7 @@ New rows for §14.5:
 |---|---|---|
 | **A rogue platform** | Its leaf names one platform ID, which only the wallet assigns; it cannot renew, move or supersede a sibling, nor raise its own epoch | what it does within its own platform until the person leaves or resets it |
 | **A hosting leaf key** | Renewal and reset as §14.3; a reset ends every credential it issued at each contact that sees the new epoch | contacts that hear nothing keep accepting it until its `notAfter`; signed revocation (M4) narrows this |
-| **A signing key** | Its credential's `exp`, 24 hours recommended and 30 days at most; it cannot issue or seal | its validity, at contacts that see no reset |
+| **A signing key** | Its credential's `exp`, 24 hours recommended and 30 days at most, and the next renewal or reset; it cannot issue or seal | envelopes, cards and statements in its name until then, at contacts that see neither |
 | **A TLS leaf key**, from a terminator | It authenticates a TLS session and nothing else; no HDTP verifier accepts its signature | a TLS session at that endpoint until its `notAfter` |
 | **A CSR asking for another platform's ID** | The wallet assigns IDs and never takes one from a CSR | nothing |
 
