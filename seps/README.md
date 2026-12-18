@@ -49,3 +49,4 @@ SEP it carries moves to `Final`, naming that version.
 | [0004](0004-a-removed-contacts-conversation-travels.md) | A removed contact's conversation travels in the export | Accepted |
 | [0005](0005-a-closed-envelope.md) | A closed envelope | Accepted |
 | [0006](0006-two-forms-of-a-thread-id.md) | Two forms of a `thread_id` | Accepted |
+| [0019](0019-delegation-grants-and-signed-receipts.md) | Delegation grants, and a signed receipt for every agent call | Draft |
