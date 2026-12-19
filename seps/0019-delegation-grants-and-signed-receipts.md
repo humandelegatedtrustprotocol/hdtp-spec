@@ -45,8 +45,8 @@ purposes `agent` and `delegate` for it. This SEP is that text.
 Sections touched: §2 (`identity.md`), §6 (`mcp-server.md`), §8 (`permissions.md`), §9
 (`hosting.md`), §11 (`security.md`), §12 (`errors-limits-conformance.md`), §13 (`sealed-envelopes.md`),
 §14.5 (`certificates.md`), and a new section, *Delegation* (`delegation.md`), with its entry in the
-table of contents. Every name below is a proposal (open question 1). All three new objects are compact
-JWS (RFC 7515) in the shape family of SEP-0012 and SEP-0018: canonical JSON (RFC 8785) for header and
+table of contents. All three new objects are compact JWS (RFC 7515), the encoding chosen once for
+SEP-0012, SEP-0018 and this SEP so that HDTP has one parser: canonical JSON (RFC 8785) for header and
 claims, the algorithm taken from the verifying key and never from a header, Ed25519 or P-256, unknown
 members refused rather than ignored.
 
@@ -56,7 +56,9 @@ members refused rather than ignored.
 > with a key credential (SEP-0018) of purpose `agent`, which carries one claim more than the other
 > purposes, `agent`: 16 random bytes, base64url, that the host assigns when the agent is created and
 > never reuses. The `agent` claim is an identifier, never a name; a display name, where a host shows
-> one, is untrusted text (§3). An agent belongs to one platform, and an agent key **MUST NOT** sign
+> one, is untrusted text (§3). An agent belongs to one platform: an agent moved to another platform
+> is a new agent, with a new `agent` value, and a contact that lists agents in `accept_delegated`
+> adds it again. An agent key **MUST NOT** sign
 > envelopes for the host, cards, statements, key credentials or descriptors: it signs agent calls and
 > sub-grants, and nothing else.
 >
@@ -76,7 +78,7 @@ members refused rather than ignored.
 > | `sub` | the RFC 7638 thumbprint of the agent key the grant is for |
 > | `agent` | the `agent` claim of that key's credential |
 > | `parent` | the base64url SHA-256 of the parent grant's compact serialisation; absent in a first grant |
-> | `aud` | the recipients: an array of 1 to 16 root fingerprints, each of an active contact of the person |
+> | `aud` | the recipients: an array of 1 to 16 root fingerprints, each of an active contact of the person; there is no wildcard, and an owner who wants more recipients issues more grants |
 > | `perm` | the permissions: an array of 1 to 64 names of §8, per-tool names of SEP-0016 among them |
 > | `depth` | how many further links may follow this one, 0 to 3 |
 > | `cnst` | the constraints: an object, possibly empty, of names from the registry below |
@@ -101,12 +103,12 @@ members refused rather than ignored.
 > **Constraints.** A constraint is added to the registry by an enhancement proposal, and only so,
 > with its value's type, its "no weaker" rule and how a recipient enforces it. A verifier **MUST**
 > refuse a grant that carries a constraint it does not know: a constraint is always mandatory. The
-> first registry:
+> first registry has one constraint; a limit on a tool's arguments waits for an enhancement proposal
+> with a real case, since a schema language would be a second parser:
 >
 > | Constraint | Value | No weaker when | Enforced by |
 > |---|---|---|---|
 > | `calls` | integer, 1 to 10 000 | less or equal | the recipient counts calls it permitted under this chain's last `jti` |
-> | `tools_args` | object: tool name to a JSON Schema (2020-12) that the arguments must match | the child's schema for each tool is the parent's, or `allOf` the parent's and more | the recipient validates `arguments` before dispatch |
 >
 > **The chain.** A chain is a first grant and zero to three sub-grants, first grant first. Every
 > grant in it travels with the key credential of the key that signed it. A verifier checks a chain
@@ -164,7 +166,7 @@ members refused rather than ignored.
 > | `grant` | the last grant's `jti` |
 > | `tool` | the tool called, or `tools/list` |
 > | `decision` | `permit` or `deny` |
-> | `error` | the §12 code of a denial; absent on `permit` |
+> | `error` | the §12 code the caller was answered; absent on `permit` |
 > | `out` | the base64url SHA-256 of the canonical JSON of the result; absent on `deny` |
 > | `authz` | optional: the base64url SHA-256 of a policy request and its decision, when an external decision point decided (the AuthZEN profile fixes their form) |
 > | `iat`, `jti` | integer seconds, and 16 random bytes, base64url |
@@ -172,10 +174,16 @@ members refused rather than ignored.
 > The request, signed by the agent, and the receipt, signed by the receiver over its hash, are the
 > two halves of one record. Neither side can later deny its half, and neither can alter the other's.
 >
+> A receiver signs a receipt for a denial too, and it tells the caller no more than the error did:
+> `grant_invalid`, `grant_expired` or `delegation_refused` where those apply, and
+> `permission_denied` for every refusal by permissions, constraints or policy, whatever the reason.
+> The policy's full reason stays in the receiver's own audit log.
+>
 > **Keeping them.** A sending host **MUST** keep each agent call's request envelope and its receipt,
-> with the chain, in the owner's audit log (§9) for at least 90 days, show them to the owner, and
-> carry them in the export (§9.2). A receiving host **MUST** keep its own copy the same way for its
-> owner. A result without a valid receipt is an unconfirmed call: the sending host **MUST** show it to
+> with the chain, in the owner's audit log (§9) for 90 days unless the owner deletes them sooner,
+> show them to the owner, and carry them in the export (§9.2). A receiving host **MUST** keep its own
+> copy the same way for its owner. The owner may export or delete them at any time; a host deletes
+> none sooner on its own. A result without a valid receipt is an unconfirmed call: the sending host **MUST** show it to
 > the owner as such and **MUST NOT** treat it as permitted for any later step. A receiver **MUST NOT**
 > sign a receipt for a call it did not open; a call it could not open has no agent to answer to.
 
@@ -232,7 +240,7 @@ own grant. A receipt records that a call was decided, not that its effect happen
 - **Biscuit, UCAN or macaroons as the grant format.** Each carries attenuation natively. Biscuit's
   Datalog and UCAN's DID-based issuers are each a second parser and a second identity model beside
   §14's; macaroons' shared-secret caveats cannot be checked by a recipient that did not mint them.
-  Kept open as question 2.
+  Declined for that reason.
 - **AAuth's person server.** A server that issues agent tokens for the person is the one place HDTP
   has no: the root is in the wallet and the chain is checked offline.
 - **Receipts as the host's audit log only.** That is 1.0: the host's own word, which the other side
@@ -240,14 +248,18 @@ own grant. A receipt records that a call was decided, not that its effect happen
 
 ## Open questions
 
-1. Names: the JWS types, the plaintext members, the setting and the error codes.
-2. JWS or COSE, decided once for SEP-0012, SEP-0018 and this SEP; or an existing capability format.
-3. Should `aud` admit a wildcard for tools an owner publishes to every contact, or stay explicit?
-4. Does a receipt for a denial tell a caller too much about the receiver's policy? A `deny` could
-   carry only `permission_denied` whatever the reason.
-5. How long receipts are kept beyond 90 days, and whether the owner may delete them sooner.
-6. Whether an agent moved between platforms (SEP-0018) keeps its `agent` value for its contacts.
-7. Whether `tools_args` belongs in the first registry or waits for a real case.
+None. Settled on 2026-12-19:
+
+1. Names: `hdtp-grant+jws`, `hdtp-receipt+jws`, the plaintext members `agent` and `receipt`, the
+   setting `accept_delegated`, and the codes `grant_invalid`, `grant_expired` and
+   `delegation_refused`, in the naming of SEP-0018 and §5.3.
+2. Encoding: JWS for SEP-0012, SEP-0018 and this SEP, one parser; no capability format beside it.
+3. Recipients: explicit only, no wildcard.
+4. Denials: a receipt is signed for every denial, and a refusal by permissions, constraints or policy
+   is always `permission_denied`; the reason stays in the receiver's own log.
+5. Keeping receipts: 90 days by default; the owner may export or delete them at any time.
+6. An agent moved to another platform is a new agent, with a new `agent` value.
+7. Argument limits: not in the first registry; they wait for an enhancement proposal with a real case.
 
 ## Evidence
 
