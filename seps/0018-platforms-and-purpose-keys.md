@@ -230,6 +230,25 @@ contacts to link two platforms needs two identities, as today.
    calling contacts itself? This overlaps M4 (revocation delivery).
 5. JWS or COSE for key credentials, decided once for SEP-0012, this SEP and M3 together.
 
+## As the 2.0 draft takes it
+
+The compiled 2.0 draft (branch `hdtp-2.0`, `docs/2.0-compile-notes.md`) takes this SEP as sections 2,
+5.4, 9, 14.3 and 14.6, with these changes:
+
+- No 1.0 platform and no 1.0 leaf beside 2.0: the owner decided on 2026-12-24 that compatibility with
+  1.x is no constraint, and an identity moves to 2.0 once, by a trustee's hand-over (choice 1).
+- The TLS leaf (open question 1) follows the owner's decision on mTLS; the compiled draft proposes
+  dropping it, with endpoints on an ordinary web certificate (choice 3).
+- Endpoint descriptors are left out until the A2A binding they serve is written (choice 12).
+- Open question 3 is proposed there, still open: a conversation stays on the platform where it was
+  last used, and a new one goes to the first platform pinned until the owner changes it (choice 15).
+- Open question 5 is answered: JWS, one parser for every signed object (SEP-0019).
+- A key credential of purpose `agent` carries the claim `agent`, and only that purpose does (SEP-0019,
+  choice 13). `EdDSA` is written `Ed25519` (RFC 9864, choice 20).
+- A trustee's move pins the platform it arrives with; the others are met again as new platforms
+  (choice 16). A wallet restored from its backup can rebuild its ledger from the platform's own chain
+  (choice 33).
+
 ## Evidence
 
 To come before acceptance: DER and size vectors for both leaves with the extension, key credential and
