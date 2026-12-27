@@ -111,12 +111,11 @@ and the wallet), §11 (security), §12 (limits), §13 (envelopes), §14 (certifi
 ## Wire
 
 2.0 is a new generation. `X-HDTP-VERSION`, an envelope's `v` and `hdtp_export` move to 2, carried
-by whichever 2.0 SEP is accepted first (SEP-0007 as drafted). A 2.0
-implementation **MUST** still validate 1.0 chains, and a 2.0 host keeps the hosting leaf it shows a
-1.0 contact within the 1.0 profile of §14.1, which refuses any unlisted extension: platform and agent
-data travel in separate signed objects, never inside that certificate. Because a 1.0 contact reads a
-second leaf for the same root as a move (§14.3, §5.3), a 2.0 host shows each 1.0 contact one
-platform only; which one is a question for the M2 SEP.
+by whichever 2.0 SEP is accepted first (SEP-0007 as drafted). There is no compatibility with 1.x
+(owner, 2026-12-24): a 1.x implementation cannot read a 2.0 chain, whose root is hybrid, and a 2.0
+host does not serve 1.x contacts. An identity moves to 2.0 once, by the hand-over of SEP-0014 that a
+trustee signs; until then it stays on 1.x. A 2.0 implementation reads a classical 1.x root in one
+place only: to check the hand-over that names its trustee.
 
 ## Security
 
