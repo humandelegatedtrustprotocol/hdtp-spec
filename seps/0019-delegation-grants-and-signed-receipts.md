@@ -108,7 +108,7 @@ members refused rather than ignored.
 >
 > | Constraint | Value | No weaker when | Enforced by |
 > |---|---|---|---|
-> | `calls` | integer, 1 to 10 000 | less or equal | the recipient counts calls it permitted under this chain's last `jti` |
+> | `calls` | integer, 1 to 10 000 | less or equal | the recipient counts each call it permits against every grant of the chain, by that grant's `jti`, and refuses a call once any grant's count is spent |
 >
 > **The chain.** A chain is a first grant and zero to three sub-grants, first grant first. Every
 > grant in it travels with the key credential of the key that signed it. A verifier checks a chain
@@ -260,6 +260,24 @@ None. Settled on 2026-12-19:
 5. Keeping receipts: 90 days by default; the owner may export or delete them at any time.
 6. An agent moved to another platform is a new agent, with a new `agent` value.
 7. Argument limits: not in the first registry; they wait for an enhancement proposal with a real case.
+
+## As the 2.0 draft takes it
+
+The compiled 2.0 draft (branch `hdtp-2.0`, `docs/2.0-compile-notes.md`) takes this SEP as section 15,
+with these changes:
+
+- `calls` counts against every grant in the chain, not the last alone; counted by the last, an agent
+  could multiply its budget with sub-grants (choice 24). The constraint's row above says so.
+- An envelope whose sender cannot be proven, an agent call whose chain fails included, is refused in
+  plaintext, also after it opened: there is no proven key to seal to or to answer with a receipt
+  (choice 34).
+- A result is bound to the party called, so another contact on the path cannot answer (choice 22).
+- A message in a conversation the owner opened to an agent stays the host's own call, labelled
+  `agent`, and needs no grant; otherwise, with `accept_delegated` off by default, agents could write to
+  nobody at first. Open there (choice 21).
+- There is no 1.0 contact in 2.0 (the owner's decision of 2026-12-24), so the Wire section's rule for
+  1.0 contacts falls away, and with mTLS no longer the way calls travel, an agent call is always the
+  sealed call this SEP describes.
 
 ## Evidence
 
