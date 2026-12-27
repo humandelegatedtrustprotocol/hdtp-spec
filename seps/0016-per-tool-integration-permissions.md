@@ -40,10 +40,12 @@ and this text follows the paragraph on tool names:
 > `integration.<slug>.<tool>`; a host **MUST** list the tool in that contact's `tools/list` on the
 > same condition. Per-tool grants sit outside preset bundles, as `integration.<slug>` does.
 >
-> When an integration starts exposing a tool it did not expose before, every contact holding
-> `integration.<slug>` gains it. A host **MUST** tell the owner which contacts gained a newly exposed
-> tool that way, at the time it first appears, so the owner can narrow those contacts to per-tool
-> grants. A contact holding only per-tool grants gains nothing.
+> When an integration starts exposing a tool it did not expose before, a host **MUST** withhold it
+> from every contact that holds `integration.<slug>` until the owner confirms it, and **MUST** tell the
+> owner which contacts would gain it, at the time it first appears, so the owner can confirm it or
+> narrow those contacts to per-tool grants. Until then the tool is absent from those contacts'
+> `tools/list` and a call to it is answered as for a tool the contact may not call. A contact holding
+> only per-tool grants gains nothing.
 >
 > When an integration stops exposing a tool, its per-tool grants are inert: a host **MAY** keep
 > them, and **MUST NOT** honour them for a different tool that later takes the same name unless the
@@ -75,8 +77,8 @@ refuses is an open question.
 
 ## Security
 
-Narrows what an owner must grant; widens nothing. The new-tool notice closes the one way an existing
-grant grows without the owner's act. A name collision across a tool's removal and a new tool is
+Narrows what an owner must grant; widens nothing. Withholding a newly exposed tool until the owner
+confirms it closes the one way an existing grant would grow without the owner's act. A name collision across a tool's removal and a new tool is
 refused by the rule above. §11 gains a sentence that per-tool grants limit what a contact may call,
 not what the integration does once called: a tool that itself reaches further is the integration's
 property.
@@ -94,7 +96,8 @@ property.
 ## Open questions
 
 1. Should a 1.1 host, on a newly exposed tool, withhold it from `integration.<slug>` holders until
-   the owner confirms, rather than only telling the owner?
+   the owner confirms, rather than only telling the owner? Answered: withhold, as the compiled 2.0
+   draft also takes it, since SEP-0015 forbids a grant that widens silently.
 2. Should `tools/list` let a contact see which grant a tool came from?
 3. Should a 1.1 export carry a marker, such as a manifest field, so a 1.0 importer that refuses it can
    tell the person why? §9.2's manifest has exactly the members it lists, so the marker could only help
