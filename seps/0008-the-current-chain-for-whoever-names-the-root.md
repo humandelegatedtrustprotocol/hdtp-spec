@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Draft |
+| Status | Accepted (by the owner, 2026-12-27) |
 | Author | Sumit Agrawal <security@hdtp.io> |
 | Created | 2026-12-05 |
 | Target | 2.0.0; additive, so it could ship in a 1.x release first |

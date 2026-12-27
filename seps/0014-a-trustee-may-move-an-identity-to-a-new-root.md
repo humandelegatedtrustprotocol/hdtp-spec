@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Draft |
+| Status | Accepted (by the owner, 2026-12-27) |
 | Author | Sumit Agrawal <security@hdtp.io> |
 | Created | 2026-12-05 |
 | Target | 2.0.0, with SEP-0010 and SEP-0008; deferred with SEP-0010 if it is deferred |

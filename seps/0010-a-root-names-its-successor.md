@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Draft |
+| Status | Withdrawn (by the owner, 2026-12-27): overtaken by the hybrid root; see Overtaken |
 | Author | Sumit Agrawal <security@hdtp.io> |
 | Created | 2026-12-05 |
 | Target | 2.0.0, with both ends built; otherwise deferred whole |
@@ -521,7 +521,7 @@ Ed25519 inside the certificate, and a one-time hand-over signed by a trustee for
 exist (SEP-0014). This SEP says itself that a root which is already post-quantum needs no successor.
 The compiled 2.0 draft (branch `hdtp-2.0`, `docs/2.0-compile-notes.md`, choice 8) keeps only its
 succession extension, whose value is `none` or a trustee, with the trustee's tag moved from `[1]` to
-`[0]`. Proposed status: Withdrawn, for that reason.
+`[0]`. Withdrawn by the owner on 2026-12-27 for that reason.
 
 ## Evidence
 
