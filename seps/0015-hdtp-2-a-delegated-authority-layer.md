@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Draft |
+| Status | Accepted (by the owner, 2026-12-27) |
 | Author | Sumit Agrawal <security@hdtp.io> |
 | Created | 2026-12-13 |
 | Target | 2.0 |
@@ -48,7 +48,7 @@ The design north star in `CLAUDE.md` is the maintainer's call. 2.0 keeps and cha
 | MCP-native; never a parallel message protocol | **Kept**; A2A is a binding, not a new protocol | this SEP |
 | No directory, no CRL, no OCSP, no mandatory status lookup or polling | **Kept** | this SEP |
 | No OAuth on the HDTP surface | **Kept** (owner, 2026-12-13). OAuth stays an integration detail inside a host: an external tool is authorized at integration time and the host stores its token. For A2A, an agent card advertises HTTP bearer, the token short-lived and signed by the agent's HDTP key, each request bound to that key DPoP-style or by HTTP Message Signatures (RFC 9421) | this SEP |
-| mTLS on every call | **Open**. Kept optional by the owner on 2026-12-13, as in 1.0: a provider that terminates TLS cannot serve a certificate from the HDTP chain, and the envelope signature (§13) is the proof that survives the edge. The compiled 2.0 draft proposes dropping it: every call is sealed and signed, so a TLS identity proves nothing the envelope does not, and no common TLS library presents a hybrid certificate | the owner, before this SEP is accepted |
+| mTLS on every call | **Dropped** (owner, 2026-12-27; this replaces "kept optional" of 2026-12-13): every call is sealed and signed (§13), so a TLS identity proves nothing the envelope does not, and no common TLS library presents a hybrid certificate. Endpoints use an ordinary web certificate | this SEP |
 | One live leaf per identity (§9) | **Changed**: one live hosting leaf per (root, platform), several platforms at once | child SEP, M2 |
 | One leaf key does TLS, signatures and sealing, and signs nothing else (§13.5) | **Changed**: purpose-separated keys (hosting, agent authority, delegation, signing, sealing), each certified for one purpose | SEP-0018, M2 |
 | Revocation is the next leaf, and expiry (§11, §14.3) | **Extended**: expiry first, with short-lived agent grants; signed, cascading revocation records after | child SEPs, M3 and M4 |
@@ -68,11 +68,11 @@ does not restate them. It treats them as its child SEPs where they fit:
 | SEP-0008, the current chain for whoever names the root | M2: the chain fetch the pointer card needs |
 | SEP-0009, the card as a pointer | M2 |
 | SEP-0010, a root names its successor | overtaken by the hybrid root; only its succession extension stays, naming a trustee or none |
-| SEP-0011, the transport | beside M2; TLS 1.3 with a hybrid group on every link, whatever is decided about mTLS |
+| SEP-0011, the transport | beside M2; TLS 1.3 with a hybrid group on every link, the server on an ordinary web certificate |
 | SEP-0012, a statement under the leaf key | M6: the request binding the A2A bearer token builds on, signed by a `sign` key in 2.0; deferred until then |
 | SEP-0013, a root from a keepsake | beside SEP-0017, a second way to keep a root without PRF |
 | SEP-0014, a trustee may move an identity | M5: the one-time hand-over of every existing identity to 2.0 |
-| SEP-0018, platforms, and a key for each purpose | M2: platform IDs and epochs, per-platform newest-wins, key credentials, sealing-key retention, moving an agent between platforms; its TLS leaf follows the mTLS decision, and its endpoint descriptors wait for M6 |
+| SEP-0018, platforms, and a key for each purpose | M2: platform IDs and epochs, per-platform newest-wins, key credentials, sealing-key retention, moving an agent between platforms; its TLS leaf is dropped with mTLS, and its endpoint descriptors wait for M6 |
 | SEP-0019, delegation grants and signed receipts | M3 |
 
 Where one of them and a later SEP of this plan disagree, the plan follows whichever is accepted.
