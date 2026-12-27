@@ -65,8 +65,10 @@ conversations with it. So:
 > A 1.1 writer **MUST** keep per-tool names in `permissions` and `their_permissions`. When the
 > person exports for a host that speaks only 1.0, the writer **MUST** offer a **1.0 export** instead:
 > it leaves every per-tool name out of both columns, never widens one to `integration.<slug>`, and
-> **MUST** list for the person, before writing the file, each contact and the tools that contact
-> loses in it. A writer **MUST NOT** produce a 1.0 export silently, and **MUST NOT** call a file
+> leaves `integration.<slug>` out of `permissions` for every contact from whom a tool of that
+> integration is withheld awaiting the owner's confirmation, since a 1.0 host would read that grant as
+> holding the withheld tool. It **MUST** list for the person, before writing the file, each contact
+> and the tools and grants that contact loses in it. A writer **MUST NOT** produce a 1.0 export silently, and **MUST NOT** call a file
 > holding a per-tool name a 1.0 file.
 
 A 1.0 export is a valid 1.0 file and imports anywhere; the contacts it narrows can be granted their
