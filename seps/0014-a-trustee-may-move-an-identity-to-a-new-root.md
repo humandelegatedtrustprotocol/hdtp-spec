@@ -789,6 +789,29 @@ What was considered and not taken into the first cut, each for the owner to brin
   guest tier, where `update_contact` is not offered.
 - **A list of approved auditors that contacts check.** A certificate authority by another name.
 
+## As the 2.0 draft takes it
+
+On 2026-12-24 and 2026-12-27 the owner decided that identities move to 2.0 by a one-time hand-over and
+that a trustee signs every hand-over. The compiled 2.0 draft (branch `hdtp-2.0`,
+`docs/2.0-compile-notes.md`) takes this SEP as section 16, with these changes:
+
+- The trustee signs with the root's algorithm, `id-MLDSA65-Ed25519-SHA512`, not SLH-DSA, since SEP-0010
+  and its verifier are gone; open there (choice 9). `docs/trustee-requirements.md` point 8 follows.
+- A trustee's statements are compact JWS, like everything else signed, not fixed-width binary
+  (choice 10).
+- The hand-over: the old root signs one certificate that names the trustee, and the trustee signs the
+  move; the old root does not sign the new one. Someone whose old root is already lost cannot hand
+  over (choice 11).
+- A move pins the platform it arrives with; the person's other platforms are met again as new ones
+  (SEP-0018; choice 16).
+- The closing date is held to each host's own clock (choice 29).
+- The trustee's history leaves out what concerns one person, and a switch signed by a standby is
+  checked against the end of the walk (choice 31).
+- The trustee's tag in the succession extension is `[0]` (choice 8).
+
+Before a release: at least one trustee that meets these requirements has to be running, and who that is
+has not been decided.
+
 ## Evidence
 
 **How it was measured.** All on 2026-12-05, in scratch programs, with nothing written to any repository.

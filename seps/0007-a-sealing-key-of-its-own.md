@@ -568,6 +568,21 @@ In a live battery, the attacker's identity is new every run.
   millisecond per call under X-Wing and costs a secret kept at both hosts per pair, new failure cases
   and a pair that carriers can see. Declined.
 
+## As the 2.0 draft takes it
+
+The compiled 2.0 draft (branch `hdtp-2.0`, its record in `docs/2.0-compile-notes.md`) takes this SEP's
+sealing key and its clean cut from 1.x, the cut on the owner's decision of 2026-12-24 that
+compatibility with 1.x is no constraint. It changes two things here:
+
+- The leaf key no longer signs envelopes. A key of purpose `sign`, certified by the leaf (SEP-0018),
+  signs them, so the leaf key only certifies (compile notes, choice 2).
+- At a renewal the old leaf key is destroyed and only its sealing key is kept; this SEP kept both
+  (choice 32).
+
+Still open there: the envelope's AEAD, proposed ChaCha20-Poly1305 (2.0 draft, section 13.1). X-Wing is
+an individual Internet-Draft and its code point is requested, not assigned, so 2.0 cannot be released
+on it as it stands.
+
 ## Evidence
 
 **How it was measured.** All on 2026-12-05, in scratch programs, with nothing written to any repository:

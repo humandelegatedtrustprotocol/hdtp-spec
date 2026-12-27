@@ -507,6 +507,14 @@ Every new check is shown red on the code as it was.
 - **Widening the envelope.** It is sealed to the recipient's HDTP key, carries only an MCP call, and
   must arrive within 300 s.
 
+## Deferred
+
+The compiled 2.0 draft (branch `hdtp-2.0`, `docs/2.0-compile-notes.md`, choice 12) leaves this SEP out.
+It serves the A2A binding, which no proposal has written yet, and in 2.0 its statement would carry a
+chain of about 14 KB in an HTTP header. In 2.0 the leaf key no longer signs (SEP-0018), so a statement
+would be signed by a key of purpose `sign`, and `EdDSA` becomes `Ed25519` (RFC 9864). It returns with
+the A2A binding.
+
 ## Evidence
 
 **Measurements.** Made on 2026-12-05 in scratch space, with no change to any repository. A Node.js

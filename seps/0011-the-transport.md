@@ -339,6 +339,13 @@ Against the endpoint under test, scenarios 1, 4, 5, 6 and 7 apply; 2 and 3 test 
 - **Leave the minimum to each implementation.** That is today's state: the text claims TLS 1.3, the
   reference implementation accepts TLS 1.2, and one environment variable removes the hybrids.
 
+## As the 2.0 draft takes it
+
+The compiled 2.0 draft (branch `hdtp-2.0`, `docs/2.0-compile-notes.md`) takes this SEP as section 2,
+with one change: the hybrid group is a MUST where the implementation controls TLS and a SHOULD where a
+server runtime hides the choice (choice 18). Endpoints use an ordinary web certificate; no certificate
+of the HDTP chain is presented in TLS (choice 3).
+
 ## Evidence
 
 **Measurements.** Measured on 2026-12-05 with Go 1.26.6 (standard library only) on loopback, on Linux.

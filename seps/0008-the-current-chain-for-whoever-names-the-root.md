@@ -373,6 +373,13 @@ takes the newer chain, and seals a call that Alina's node opens.
 - **`certificate_renewed` alone, as today.** It answers only an envelope sealed to a former key, and at
   the cut the sender holds no key that takes the suite.
 
+## As the 2.0 draft takes it
+
+The compiled 2.0 draft (branch `hdtp-2.0`, `docs/2.0-compile-notes.md`) takes this SEP as section 14.4,
+with two additions: a chain fetch may be up to 32 KiB, because a hybrid root no longer fits 4 KiB
+(choice 6), and a fetch that names an old root after a trustee's move answers with the new chain and
+the switch, because a contact that pinned a classical root knows no trustee to ask (choice 30).
+
 ## Evidence
 
 **Vectors.** Appendix B of the draft gains `chain_fetches`: entries `{name, pin, endpoint, answer_text,

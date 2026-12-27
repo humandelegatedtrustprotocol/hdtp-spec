@@ -54,10 +54,11 @@ enrolled to reach it or sign in to it. It holds no root key, no leaf key, no con
    guardian's word alone. Liveness shows presence, not free will.
 7. **Two people** approve every switch, delegation and release, each written to an internal log the
    auditor reads.
-8. **Keys.** The trustee's signing key (SLH-DSA-SHA2-128s, as SEP-0014 requires) in certified hardware
-   where such hardware supports it; the committed next key offline; the delegation to the standby lodged
-   with the auditor under shared control, lodged again at every rotation. Whether certified hardware
-   offers this algorithm today has not been checked.
+8. **Keys.** The trustee's signing key (the root's algorithm, `id-MLDSA65-Ed25519-SHA512`, as the 2.0
+   draft takes SEP-0014; SLH-DSA-SHA2-128s as SEP-0014 was drafted) in certified hardware where such
+   hardware supports it; the committed next key offline; the delegation to the standby lodged with the
+   auditor under shared control, lodged again at every rotation. Whether certified hardware offers
+   this algorithm today has not been checked.
 9. **Data protection.** The trustee is the controller of the data it holds. An impact assessment; no
    use of the data for anything else; erasure on the person's withdrawal, which ends the lineage;
    notice of a breach; rules for moving data abroad.

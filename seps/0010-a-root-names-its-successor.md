@@ -514,6 +514,15 @@ carrying `replaces`, offered as that contact's first sight of the successor, is 
 - **A separate file for the successor.** It would keep the root's file "the backup of the root and nothing
   else", and still be a second thing for every person to store. It is a variant of open question 2.
 
+## Overtaken
+
+On 2026-12-24 the owner chose a root that is post-quantum from the start, a hybrid of ML-DSA-65 and
+Ed25519 inside the certificate, and a one-time hand-over signed by a trustee for identities that
+exist (SEP-0014). This SEP says itself that a root which is already post-quantum needs no successor.
+The compiled 2.0 draft (branch `hdtp-2.0`, `docs/2.0-compile-notes.md`, choice 8) keeps only its
+succession extension, whose value is `none` or a trustee, with the trustee's tag moved from `[1]` to
+`[0]`. Proposed status: Withdrawn, for that reason.
+
 ## Evidence
 
 **How it was measured.** All on 2026-12-05, in scratch programs, with nothing written to any repository:

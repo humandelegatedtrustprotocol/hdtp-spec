@@ -488,6 +488,14 @@ begins `0x00` with a second byte below `0x80`: its root passes the §14.1 profil
   cannot be changed afterwards (read by an earlier reader and again in a second pass, not re-read for
   this SEP). Declined, and a wallet does not offer it.
 
+## As the 2.0 draft takes it
+
+The compiled 2.0 draft (branch `hdtp-2.0`, `docs/2.0-compile-notes.md`) takes this SEP as section 2.3
+and answers its open question 10 as the SEP recommends: the keepsake root's `notBefore` is the moment
+it was made, printed on the card, which drops one derived value. Its certificate needs ML-DSA's
+deterministic variant, since the 2.0 root is hybrid (choice 17). The compile notes ask the owner
+whether the keepsake stays in 2.0 at all, since it is the longest optional part.
+
 ## Evidence
 
 **How it was measured.** All on 2026-12-05, in scratch programs, with nothing written to any
