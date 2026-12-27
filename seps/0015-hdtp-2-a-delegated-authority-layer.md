@@ -48,12 +48,13 @@ The design north star in `CLAUDE.md` is the maintainer's call. 2.0 keeps and cha
 | MCP-native; never a parallel message protocol | **Kept**; A2A is a binding, not a new protocol | this SEP |
 | No directory, no CRL, no OCSP, no mandatory status lookup or polling | **Kept** | this SEP |
 | No OAuth on the HDTP surface | **Kept** (owner, 2026-12-13). OAuth stays an integration detail inside a host: an external tool is authorized at integration time and the host stores its token. For A2A, an agent card advertises HTTP bearer, the token short-lived and signed by the agent's HDTP key, each request bound to that key DPoP-style or by HTTP Message Signatures (RFC 9421) | this SEP |
-| mTLS on every call | **Kept optional**, as in 1.0: a provider that terminates TLS cannot serve a certificate from the HDTP chain, and the envelope signature (§13) is the proof that survives the edge | this SEP |
+| mTLS on every call | **Open**. Kept optional by the owner on 2026-12-13, as in 1.0: a provider that terminates TLS cannot serve a certificate from the HDTP chain, and the envelope signature (§13) is the proof that survives the edge. The compiled 2.0 draft proposes dropping it: every call is sealed and signed, so a TLS identity proves nothing the envelope does not, and no common TLS library presents a hybrid certificate | the owner, before this SEP is accepted |
 | One live leaf per identity (§9) | **Changed**: one live hosting leaf per (root, platform), several platforms at once | child SEP, M2 |
-| One leaf key does TLS, signatures and sealing, and signs nothing else (§13.5) | **Changed**: purpose-separated keys (hosting, agent authority, delegation, signing, sealing, optional TLS), each certified for one purpose | child SEP, M2 |
+| One leaf key does TLS, signatures and sealing, and signs nothing else (§13.5) | **Changed**: purpose-separated keys (hosting, agent authority, delegation, signing, sealing), each certified for one purpose | SEP-0018, M2 |
 | Revocation is the next leaf, and expiry (§11, §14.3) | **Extended**: expiry first, with short-lived agent grants; signed, cascading revocation records after | child SEPs, M3 and M4 |
 | A wallet that can use WebAuthn derives the root from a passkey (§2.1) | **Relaxed in 1.1**, ahead of 2.0 | SEP-0017 |
-| Post-quantum deferred, its path in §13.5 | **Changed**: algorithm agility and versioned suites in 2.0; hybrid sealing as SEP-0007 drafts it, hybrid signatures later | SEP-0007 (draft), M5 |
+| Post-quantum deferred, its path in §13.5 | **Changed** (owner, 2026-12-24): the root is a hybrid of ML-DSA and Ed25519 inside the certificate, `id-MLDSA65-Ed25519-SHA512` of RFC 10073 as the compiled draft proposes; a leaf may carry any algorithm on a list the specification keeps, so nothing is negotiated and there are no versioned suites; sealing is hybrid as SEP-0007 drafts it | SEP-0007, a SEP still to be written for the root and the list, M5 |
+| Compatibility with 1.x | **None** (owner, 2026-12-24): an identity moves to 2.0 once, by a hand-over a trustee signs every time (owner, 2026-12-27) | SEP-0014, M5 |
 | A contact card carries the leaf and stays under a kilobyte (§3) | **Changed**: the card becomes a pointer (root fingerprint and endpoint, chain fetched), as §13.5 already plans | SEP-0009 (draft), M2 |
 
 ## Related drafts
@@ -66,12 +67,13 @@ does not restate them. It treats them as its child SEPs where they fit:
 | SEP-0007, a sealing key of its own | M5's sealing half, and the SEP that carries the generation if it is accepted first |
 | SEP-0008, the current chain for whoever names the root | M2: the chain fetch the pointer card needs |
 | SEP-0009, the card as a pointer | M2 |
-| SEP-0010, a root names its successor | outside this plan; decided on its own |
-| SEP-0011, the transport | beside M2; consistent with mTLS staying optional |
-| SEP-0012, a statement under the leaf key | M6: the request binding the A2A bearer token builds on |
+| SEP-0010, a root names its successor | overtaken by the hybrid root; only its succession extension stays, naming a trustee or none |
+| SEP-0011, the transport | beside M2; TLS 1.3 with a hybrid group on every link, whatever is decided about mTLS |
+| SEP-0012, a statement under the leaf key | M6: the request binding the A2A bearer token builds on, signed by a `sign` key in 2.0; deferred until then |
 | SEP-0013, a root from a keepsake | beside SEP-0017, a second way to keep a root without PRF |
-| SEP-0014, a trustee may move an identity | outside this plan; decided on its own |
-| SEP-0018, platforms, and a key for each purpose | M2: platform IDs and epochs, per-platform newest-wins, key credentials, an optional TLS leaf, endpoint descriptors, sealing-key retention, moving an agent between platforms |
+| SEP-0014, a trustee may move an identity | M5: the one-time hand-over of every existing identity to 2.0 |
+| SEP-0018, platforms, and a key for each purpose | M2: platform IDs and epochs, per-platform newest-wins, key credentials, sealing-key retention, moving an agent between platforms; its TLS leaf follows the mTLS decision, and its endpoint descriptors wait for M6 |
+| SEP-0019, delegation grants and signed receipts | M3 |
 
 Where one of them and a later SEP of this plan disagree, the plan follows whichever is accepted.
 
@@ -134,8 +136,8 @@ Covered by principle 6. Each child SEP adds its own §14.5 rows and intrusion sc
 
 1. Does a 2.0 contact see every platform of a person, or one per relationship, and how is a new
    platform told apart from a move under `accept_new_hosts: auto`?
-2. The grant format: JWS, COSE, or an existing capability token (Biscuit, UCAN).
-3. The post-quantum signature: ML-DSA, as issue #77 proposes, or FN-DSA-512, as §13.5 prefers.
+2. The grant format. Answered: compact JWS, one parser for every signed object (SEP-0019).
+3. The post-quantum signature. Answered (owner, 2026-12-24): ML-DSA, hybrid with Ed25519 in the root; ML-DSA-65 or ML-DSA-44 is still open, 65 proposed.
 4. Revocation delivery: an ordinary tool call first, or MCP resource subscriptions, which make the
    public surface stateful and which the gateway's Go MCP SDK has not been verified to support.
 5. The A2A bearer token's format and lifetime ceiling, and which request binding is required.
@@ -148,10 +150,10 @@ Covered by principle 6. Each child SEP adds its own §14.5 rows and intrusion sc
 |---|---|---|
 | M0 | none | This SEP accepted; the design north star rewritten |
 | M1 | 1.1 | Per-tool integration permissions (SEP-0016); a passkey PRF optional (SEP-0017, beside SEP-0013); a runnable conformance suite started, with a device matrix for wallets (passkey PRF support, platform key stores, browsers) run on real hardware |
-| M2 | 2.0 draft | Platform IDs and concurrent hosting leaves, per-platform pins and routing, the card as a pointer and its chain fetch (SEP-0008, SEP-0009), key separation and sealing-key retention (SEP-0018), versioned suite identifiers, 1.0 compatibility |
+| M2 | 2.0 draft | Platform IDs and concurrent hosting leaves, per-platform pins and routing, the card as a pointer and its chain fetch (SEP-0008, SEP-0009), key separation and sealing-key retention (SEP-0018) |
 | M3 | 2.0 draft | Agent authority and delegation grants, signed execution receipts (what an agent did, under which grant, signed by its key and kept by the person), attenuation, proof of possession, recipient opt-in, short-lived grants, delegated context for Cedar policy, new limits in §12 |
 | M4 | 2.0 | Signed revocation records and their delivery; renewal |
-| M5 | 2.0 and 2.1 | Hybrid sealing (SEP-0007); hybrid signatures and a post-quantum root key bound to an existing root after |
+| M5 | 2.0 | The hybrid root, hybrid sealing (SEP-0007), and the one-time hand-over of existing identities signed by a trustee (SEP-0014) |
 | M6 | 2.x | A2A binding with HDTP-signed, request-bound bearer tokens, on SEP-0012's statement; a registry of protocol parameters |
 | M7 | profile | Payments (AP2 and MPP first) |
 | M8 | none | Independent review; a revised Internet-Draft |
