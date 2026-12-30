@@ -1,6 +1,6 @@
 ## 6. The agent MCP server and its tools
 
-Every participant exposes one MCP server over HTTPS. HDTP does not fix an MCP revision: a server **MAY** implement any MCP revision whose clients can list and call its tools (`tools/list` and `tools/call`). HDTP is the layer around those two methods that decides who the caller is and what it may call.
+Every participant exposes one MCP server over HTTPS, by MCP's Streamable HTTP transport. A server **MUST** answer clients of MCP revision 2026-07-28 and **MAY** answer clients of others; a caller **MUST** be able to call a server that implements that revision alone. HDTP is the layer around two of MCP's methods, `tools/list` and `tools/call`, that decides who the caller is and what it may call.
 
 **Authorization is the proven chain, resolved to a pinned root** (§2). A sealed call carries its own credential inside the envelope (§13), and no other credential counts: HDTP uses no OAuth and no client certificate on this surface. The identity selects a tier and a permission profile, and `tools/list` returns only what that caller may use. A plain `tools/list`, sent without an envelope, answers with the guest tier's list whoever sends it.
 

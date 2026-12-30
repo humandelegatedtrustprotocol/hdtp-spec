@@ -1,6 +1,6 @@
 ## Appendix A: worked examples
 
-The first example and the two at the end are JSON-RPC messages as they cross the wire. Every other call and answer is shown as it stands inside the envelope (§13.2): the plaintext's `method` and `params`, and the `result` sealed back. Certificates, credentials, signatures and envelope members are shortened with `…`. Where the MCP revision in use requires them, a result also carries `resultType` and `_meta`; they are left out here.
+The first example and the two at the end are JSON-RPC messages as they cross the wire. Every other call and answer is shown as it stands inside the envelope (§13.2): the plaintext's `method` and `params`, and the `result` sealed back. Certificates, credentials, signatures and envelope members are shortened with `…`. What MCP itself requires beside these (§6), such as a request's `_meta` and headers and a result's `resultType`, is left out here.
 
 **Listing tools, as a guest.** A plain `tools/list` needs no envelope and always answers with the guest tier (§6). Every other call is sealed.
 
