@@ -35,7 +35,7 @@ A card carries no certificate and no key, so it stays under a kilobyte: about 30
 1. the chain validates (§14.2), with the card's `X-HDTP-ROOT` as the fingerprint held and `X-HDTP-ENDPOINT` as the address in question;
 2. a leaf whose `notBefore` is earlier than the card's `X-HDTP-LEAF-NOT-BEFORE` is refused;
 3. a leaf whose `notBefore` equals it is accepted only if its certificate hashes to `X-HDTP-LEAF` and its succession value is the one `X-HDTP-SUCCESSION` gives;
-4. a leaf whose `notBefore` is later is accepted, as a renewal is (§14.3).
+4. a leaf whose `notBefore` is later is accepted, as a renewal is (§14.3), and its succession value is pinned in the place of the card's.
 
 The chain comes with the invite landing (§4), with a call the identity makes, or from the endpoint by the fetch of §14.4. A card whose leaf has expired is still a valid bootstrap for that root at that address: the chain it brings is newer. Where a fetched chain fails, nothing goes on the wire, and the receiver tells its owner that the card and the endpoint disagree. A chain that comes with a `switch` from the card's root is judged by §16.5 instead of these rules, the card standing for a pin, and is taken only when the owner agrees, shown the new root's fingerprint and the trustee's address: no leaf has proved the trustee that a card names.
 

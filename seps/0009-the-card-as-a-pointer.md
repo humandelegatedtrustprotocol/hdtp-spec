@@ -439,6 +439,8 @@ The compiled 2.0 draft (branch `hdtp-2.0`, `docs/2.0-compile-notes.md`) takes th
 
 - `X-HDTP-SUCCESSION` is `none` or `trustee;…`: the form `successor;` went with SEP-0010 (choice 8).
 - An `X-HDTP-*` property that an implementation does not know is preserved as well as ignored.
+- Where the first leaf is later than the card's, its succession value replaces the card's and nothing is
+  contested, since no leaf has proved the card's: the owner's decision of 2026-12-30.
 - A chain that comes with a `switch` from the card's root is judged by section 16.5, and taken on the
   owner's word.
 - `card_sig` is made by the signing key, whose credential comes with the card as `card_cred` (SEP-0018).

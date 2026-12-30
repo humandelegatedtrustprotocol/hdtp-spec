@@ -139,7 +139,7 @@ A person whose classical root is already lost cannot appoint, and starts a new i
 
 ### 16.7 Changing or leaving a trustee
 
-A verifier replaces a pinned succession value in three cases and no other:
+A verifier replaces a pinned succession value in three cases and no other, but that one which only a card gave yields to the first leaf's (§3):
 
 - **`none` becomes a trustee** on a leaf's word, with an event to its owner: a trustee may be named at any time.
 - **A trustee becomes another, or `none`**, with the pinned trustee's own signature. When a leaf names another value, the host asks the pinned trustee about the contact's root (§16.5, steps 2 and 4) after the call has been answered. If the walk passes the trustee the leaf names, for the same lineage, that value is pinned; if it ends at a release, the pinned value is `none`, and the leaf is read by the case above. Otherwise the leaf is accepted as a leaf, the pinned value stands, and the contact is shown as **contested**. A contact contested so **MUST** still follow a move by its pinned trustee (§16.5), and none by the trustee the leaf names: otherwise one leaf from a thief of the root would stop the recovery. It stops being contested at such a move, when such a statement is found, or when its owner settles it. One contested by two faces (§16.5) **MUST NOT** follow a move until its owner settles it.
