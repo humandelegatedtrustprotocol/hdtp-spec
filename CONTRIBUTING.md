@@ -51,12 +51,22 @@ requests and are reviewed by the maintainers (`MAINTAINERS.md`). How decisions a
 
 ## Getting set up
 
-Node 22 and `npm ci`. The released web and PDF builds also need Python 3 and Pandoc 3. Every `make` target first names
-what your machine lacks for it, and how to get it (`scripts/needs.mjs`). The whitepaper build needs a Chrome, which
-`puppeteer` downloads on install; `PUPPETEER_EXECUTABLE_PATH` points it at one already on the
-machine. `npm run spec:check` and `npm run schema:check` need the `hdtp-identity` checkout beside
-this one (or `HDTP_IDENTITY_DIR`); `npm run spec:check` needs the `hdtp-web-kit` checkout beside
-this one too (or `HDTP_WEB_KIT_DIR`).
+From nothing to every build:
+
+```
+git clone https://github.com/humandelegatedtrustprotocol/hdtp-spec
+git clone https://github.com/humandelegatedtrustprotocol/hdtp-identity     # beside it; for `make check`
+git clone https://github.com/humandelegatedtrustprotocol/hdtp-web-kit      # beside it; private, for `make check`
+cd hdtp-spec
+npm ci                                 # Node 22 or later; downloads a Chrome too
+brew install pandoc pipx               # or: sudo apt-get install pandoc pipx
+pipx install xml2rfc==3.35.0           # then `pipx ensurepath` if the shell does not find it
+make check && make formats
+```
+
+Python 3 comes with pipx. Every `make` target first names what your machine lacks for it, and how to
+get it (`scripts/needs.mjs`). `HDTP_IDENTITY_DIR` and `HDTP_WEB_KIT_DIR` point at checkouts that are elsewhere, and
+`PUPPETEER_EXECUTABLE_PATH` at a Chrome already on the machine. The gates one by one:
 
 ```
 npm run vectors:check     # the vectors against the specification
