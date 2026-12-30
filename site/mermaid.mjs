@@ -25,6 +25,9 @@ export function launch() {
     // The page is a file:// URL loading file:// fonts and stylesheets.
     args: [
       '--allow-file-access-from-files', '--font-render-hinting=none',
+      // Chrome's sandbox does not start for root, which a container runs as, nor on GitHub's Ubuntu. The
+      // pages are this repository's own.
+      ...(process.getuid?.() === 0 || process.env.CI ? ['--no-sandbox'] : []),
     ],
   })
 }

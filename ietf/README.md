@@ -3,7 +3,7 @@
 Edit HDTP only in [the canonical specification](../docs/specification/). This
 directory contains RFCXML conversion tooling and an Internet-Draft template.
 Protocol section text and order come from the same committed Markdown and index used by the PDF
-and web renderers. All three read the same [Markdown bibliography](../docs/specification/references.md). Protocol changes still go through the existing
+and web renderers. All three read the same Markdown bibliography, `references.md` beside each version's pages ([1.0's](../docs/specification/1.0/references.md)). Protocol changes still go through the existing
 specification process.
 
 ## Edit the draft layout
@@ -32,9 +32,9 @@ Use `VERSION=1.0` to select a released directory and `IETF_OUT=...` to
 override the ignored `dist/ietf/` output directory. A numbered directory at
 HEAD is a preview of committed content, not necessarily the bytes at a release
 tag. Build from the tag for a released snapshot. The compiler never reads
-uncommitted spec text or the next version under `docs/specification/draft/`.
-For old tags without a bibliography, all formats use the committed catalogue
-from the current tooling checkout. The output identifies the source commit and includes a hash and immutable link
+uncommitted spec text or a draft (`docs/specification/draft*/`).
+For old tags without a bibliography, all formats use the one committed for
+that version in the current tooling checkout. The output identifies the source commit and includes a hash and immutable link
 for the Appendix B JSON. The draft date defaults to the source commit's UTC
 date so identical inputs give identical output.
 

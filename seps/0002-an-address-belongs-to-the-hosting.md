@@ -27,7 +27,7 @@ let a person who deleted or moved by mistake take the address back.
 ## Specification changes
 
 §9 *Hosting*, "What a host must do when the person leaves", in `docs/specification/1.0/` and
-identically in `draft/`. The MUST
+identically in `draft-1/`. The MUST
 
 > An address an identity has vacated **MUST NOT** be assigned to another identity until the last
 > leaf issued for it has expired, so a contact that missed the move never reaches a stranger where

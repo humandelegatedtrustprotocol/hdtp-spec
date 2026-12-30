@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { parseReferences, REFERENCES, renderableSpec } from './spec-source.mjs'
+import { parseReferences, referencesPath, renderableSpec } from './spec-source.mjs'
 
 const heading = '## References\n\n### Normative References\n\n'
 const entry = '- [TEST](https://example.org/spec) — One bibliography — T. Author; Example Group — 2026'
@@ -37,11 +37,11 @@ test('all formats read ordered chapters and bibliography from the same commit', 
     write('docs/specification/1.0/index.md', '# Spec\n\n## Table of contents\n\n1. [Second](second.md)\n2. [First](first.md)\n')
     write('docs/specification/1.0/first.md', '\n## First\n')
     write('docs/specification/1.0/second.md', '\n## Second\n')
-    write(REFERENCES, catalogue)
+    write(referencesPath('1.0'), catalogue)
     git('add', '--', 'docs/specification')
     git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
       '-c', 'commit.gpgsign=false', 'commit', '-qm', 'Canonical spec')
-    write(REFERENCES, catalogue.replace('One bibliography', 'Uncommitted edit'))
+    write(referencesPath('1.0'), catalogue.replace('One bibliography', 'Uncommitted edit'))
     // The bundle reader also invokes Git. Run it with the fixture's environment.
     const reader = fileURLToPath(new URL('./fixtures/read-spec-bundle.mjs', import.meta.url))
     const bundle = JSON.parse(execFileSync(process.execPath, [reader, repo], { env, encoding: 'utf8' }))

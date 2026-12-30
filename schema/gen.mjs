@@ -2,13 +2,13 @@
 // of its ports are validated against on every gate run (its js/parity.mjs). A schema written here by
 // hand would be a second copy nothing holds; this one is the contract's definitions, copied.
 //
-//   node schema/gen.mjs              write schema/draft/schema.json
+//   node schema/gen.mjs              write the draft's schema.json
 //   node schema/gen.mjs --check      regenerate draft and fail if the committed file differs, and fail if
 //                                    a released schema is not the bytes schema/released.sha256 names
 //   node schema/gen.mjs --selftest   show that check refusing an edited released schema, and a write
 //                                    leaving the released ones as they are
 //
-// Only the draft follows the contract. A released version's schema.json and reference.md are what
+// Only the draft of the contract's major follows it. A released version's schema.json and reference.md are what
 // they were when it was released, held by sha256 in schema/released.sha256: the contract moves on
 // with the library, and a released version's schema must not claim what the library does since.
 //
@@ -23,7 +23,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { identityDir } from '../site/siblings.mjs'
-import { root, versions } from '../site/spec-source.mjs'
+import { draftOf, root, versions } from '../site/spec-source.mjs'
 
 export const OBJECTS = ['Envelope', 'SigningRequest', 'ExportManifest', 'ContactRow', 'ThreadRow', 'MessageRow']
 
@@ -87,12 +87,15 @@ export function releasedProblems(base = root) {
   return problems
 }
 
-// The draft's schema.json under base, written, or compared when check: the one file the contract makes.
+// The one file the contract makes, under base, written, or compared when check: the schema.json of the
+// draft of the contract's major.
 function draft(base, contract, check) {
-  const file = join(base, 'schema', 'draft', 'schema.json')
-  const text = JSON.stringify(schemaFor(contract, 'draft'), null, 2) + '\n'
-  if (check) return !existsSync(file) || readFileSync(file, 'utf8') !== text ? ['schema/draft/schema.json is not what the contract generates: run node schema/gen.mjs'] : []
-  mkdirSync(join(base, 'schema', 'draft'), { recursive: true })
+  const dir = draftOf(contract.spec.split('.')[0])
+  if (!dir) return [`no draft of the contract's major (spec ${contract.spec}) to hold its schema`]
+  const file = join(base, 'schema', dir, 'schema.json')
+  const text = JSON.stringify(schemaFor(contract, dir), null, 2) + '\n'
+  if (check) return !existsSync(file) || readFileSync(file, 'utf8') !== text ? [`schema/${dir}/schema.json is not what the contract generates: run node schema/gen.mjs`] : []
+  mkdirSync(join(base, 'schema', dir), { recursive: true })
   writeFileSync(file, text)
   return []
 }
@@ -128,7 +131,7 @@ function main() {
   if (process.argv.includes('--selftest')) return selftest(contract)
   const check = process.argv.includes('--check')
   const problems = [...draft(root, contract, check), ...releasedProblems(root)]
-  if (!check && !problems.length) console.log('wrote schema/draft/schema.json')
+  if (!check && !problems.length) console.log("wrote the draft's schema.json")
   if (problems.length) {
     console.error('schema:\n  ' + problems.join('\n  '))
     process.exit(1)

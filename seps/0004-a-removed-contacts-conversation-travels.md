@@ -182,7 +182,7 @@ quotes each, and two commas.
 ## Schema
 
 hdtp-identity's `contract/contract.json`, and through `npm run schema` this repository's
-`schema/draft/`, change:
+`schema/draft-1/`, change:
 
 - `$defs.ThreadRow` gains the optional strings `contact_name` and `contact_display_name`.
 - `export_read` answers both on a removed thread, and neither on any other.

@@ -11,6 +11,29 @@ it does.
 The versions published before the rename, 1.0.0 of 2026-08-23 to 2.2.5 of 2026-09-30, are recorded
 as they were written in `docs/release/changes-before-hdtp.md`, a dated record kept byte for byte.
 
+## 2.0.0-draft
+
+The next generation of the wire: a card's `X-HDTP-VERSION`, an envelope's `v` and `hdtp_export` are
+2, and nothing of it interoperates with 1.x. `docs/2.0-compile-notes.md` names the proposals it is
+compiled from, the choices made between them and what is open. It has no test vectors, no schema and
+no implementation yet.
+
+- **The root is hybrid**, ML-DSA-65 with Ed25519 (RFC 10073); a root of 1.x moves to one once, by a
+  hand-over its trustee signs (sections 14.1 and 16.6).
+- **A trustee**, named in advance, can move an identity to a new root (section 16).
+- **Every call is sealed**, to a sealing key of its own in the leaf, by one hybrid suite (section 13).
+  `X-HDTP-SEAL`, client certificates and the codes `identity_required`, `seal_not_accepted` and `unknown_contact` go.
+- **Each key has one purpose**: the leaf's key certifies the host's other keys by short-lived key
+  credentials (sections 2 and 14.6). A leaf may change algorithm from the one before it.
+- **Several platforms** may serve one identity, each with an ID and an epoch (sections 5.4, 9, 14.3).
+- **Delegation**: agent keys, grants, agent calls and signed receipts (section 15).
+- **The card is a pointer**: root, endpoint and leaf by hash; the chain is fetched (sections 3, 14.4).
+- **Per-tool permissions** for integrations, and no tool added to a grant silently (section 8).
+- **The wallet** may keep a root without PRF, and may derive one from a keepsake (sections 2.1, 2.3).
+- **TLS 1.3 with a hybrid group** between hosts (section 2).
+- **The export** gains platforms, certificates and the record of agent calls (section 9.2).
+- A host that cannot take a session or a request says why with a code (section 12, issue #70).
+
 ## 1.0.2-draft
 
 An export carries the conversations a person had with former contacts (§9.2, SEP-0004): a removed

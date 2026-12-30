@@ -9,7 +9,7 @@ import { buildRoot, buildLeaf, validateChain, parse, fingerprintOf, OID } from '
 import { seal, sealDeterministic, open } from './lib/hpke.mjs';
 import { encodeCard, decodeCard } from './lib/card.mjs';
 import { sealEnvelope, makeNode, renew, forgetKeysPast, pin, removeContact, receive, receiveText } from './lib/envelope.mjs';
-import { readSpec, root, versions } from '../site/spec-source.mjs';
+import { drafts, readSpec, root, versions } from '../site/spec-source.mjs';
 
 const at = (iso) => new Date(iso);
 const NOW = at('2026-09-13T12:00:00Z'), nowS = Math.floor(NOW / 1000);
@@ -342,7 +342,7 @@ scenario('secrets', 'a low-order X25519 recipient point', blockedIf((got) => /th
   return 'sealed';
 });
 scenario('secrets', 'the root private keys are not in the spec', 'absent', () => {
-  const spec = [...versions(), 'draft'].map((v) => readSpec(root, v)).join('');
+  const spec = [...versions(), ...drafts()].map((v) => readSpec(root, v)).join('');
   const roots = [ed25519FromSeed(seed('root/alina')), p256FromSeed(seed('root/bharat'))].map((k) => pkcs8Of(k.priv).toString('hex'));
   return roots.some((h) => spec.includes(h)) ? 'present' : 'absent';
 });

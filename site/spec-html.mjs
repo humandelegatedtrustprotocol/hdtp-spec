@@ -1,7 +1,7 @@
 // Renders one committed version of the specification into layout-agnostic HTML fragments for the
 // protocol site.
 //
-//   node site/spec-html.mjs --ref <git ref> --out <dir> [--version <X.Y>|draft] [--musts <path>|none]
+//   node site/spec-html.mjs --ref <git ref> --out <dir> [--version <X.Y>|draft|draft-<X>] [--musts <path>|none]
 //
 // The text is docs/specification/<version>/ as commit <ref> has it, read whole through
 // site/spec-source.mjs (`git show`, never the working tree), so an uncommitted text is never
@@ -392,7 +392,7 @@ function parseArgs(argv) {
     else if (a === '--musts') opts.musts = argv[++i]
     else throw new Error(`unknown argument ${a}`)
   }
-  if (!opts.ref || !opts.out) throw new Error('usage: node site/spec-html.mjs --ref <git ref> --out <dir> [--version <X.Y>|draft] [--musts <path>|none]')
+  if (!opts.ref || !opts.out) throw new Error('usage: node site/spec-html.mjs --ref <git ref> --out <dir> [--version <X.Y>|draft|draft-<X>] [--musts <path>|none]')
   return opts
 }
 

@@ -32,7 +32,7 @@ which identities of a shared one are one person's.
 
 ## Specification changes
 
-In `docs/specification/1.0/` and identically in `draft/`:
+In `docs/specification/1.0/` and identically in `draft-1/`:
 
 §6.2 *Results*: "`blocked_or_unknown` at the guest tier, `permission_denied` at the pending and
 contact tiers" becomes "`blocked_or_unknown` at the guest tier, `pending_approval` at the pending

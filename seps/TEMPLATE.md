@@ -18,7 +18,7 @@ that was observed.
 
 ## Specification changes
 
-Each section of `docs/specification/draft/` this touches, and each MUST it adds, changes or
+Each section of `docs/specification/draft/` (`draft-1/` for 1.x) this touches, and each MUST it adds, changes or
 removes, quoted.
 
 ## Wire
