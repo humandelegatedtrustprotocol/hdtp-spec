@@ -20,7 +20,7 @@
 | `certificate_renewed` | An envelope sealed to a leaf key this endpoint once held and holds no longer. It carries `data`, `{"chain": [leaf, root]}`, and `switch` where §14.4 says so: the current chain, which the caller validates against its pin before it seals again (§14.4) |
 | `chain_required` | An envelope that named its sender's leaf by fingerprint and could not be verified under a leaf the receiver holds; it carries nothing more, and the sender sends again with its chain (§13.2) |
 
-**Limits are defaults — operator-tunable, and discoverable:** the numbers below are what an untuned host enforces; an operator **MAY** raise or lower them, but `text_bytes` and `media_inline_bytes` only lower, since an export carries no more (§9.2); the values in force of `text_bytes`, `media_inline_bytes`, `contact_calls_per_second` and `contact_burst` are advertised as the `limits` object of the `get_card` result, since a contact can act on no other. Every byte count is of UTF-8, or of decoded bytes for media.
+**Limits are defaults — operator-tunable, and discoverable:** the numbers below are what an untuned host enforces; an operator **MAY** raise or lower them, and the values in force of `text_bytes`, `media_inline_bytes`, `contact_calls_per_second` and `contact_burst` are advertised as the `limits` object of the `get_card` result, since a contact can act on no other. Every byte count is of UTF-8, or of decoded bytes for media.
 
 | Limit | What it bounds | Default |
 |---|---|---|
@@ -77,7 +77,7 @@ A caller at pending tier spends the guest budget of its root alone, and when one
 - carries its chain in its first envelope to each contact and in the first after each renewal, names its leaf by fingerprint otherwise, and answers `chain_required` uniformly to any small-form envelope it cannot verify (§13.2);
 - keeps one entry per platform under one pin per root, treats an older leaf as no proof (§14.3), and learns a newer leaf at the pinned endpoint from any exchange;
 - runs the flows of §5.3 and §5.4 under `accept_new_hosts`;
-- holds a superseded leaf's sealing key until its `notAfter` or a renewal after a compromise, answers a former key with `certificate_renewed`, and answers and makes a chain fetch as §14.4 allows;
+- holds a superseded leaf's sealing key until its `notAfter` or a reset, answers a former key with `certificate_renewed`, and answers and makes a chain fetch as §14.4 allows;
 - follows a trustee's move, and keeps a contact with a classical root as waiting (§16.5, §16.6);
 - writes and imports the export of §9.2;
 - withholds a newly exposed tool until the owner confirms it (§8);
@@ -86,7 +86,7 @@ A caller at pending tier spends the guest budget of its root alone, and when one
 
 A server that receives agent calls implements §15's checks and receipts. One that does not answers every agent call at the contact tier `delegation_refused`, sealed, with a receipt.
 
-A wallet is an HDTP wallet if it holds a root and nothing a host holds, signs a certificate only from an explicit user action and after the proof of §2.2, refuses the requests §9 and §9.1 have it refuse, asks for the deliberate act where §9 does, assigns platform IDs and writes the succession value from its own record, and shows the endpoint before signing while letting the person set the validity — any span up to the 398-day ceiling of §14.1, which is the receiver's rule: a wallet that offers a longer validity issues leaves every contact refuses (§14.2). A wallet that offers keepsake roots makes them as §2.3 says.
+A wallet is an HDTP wallet if it holds a root and nothing a host holds, signs a certificate only from an explicit user action and after the proof of §2.2, refuses the requests §9 and §9.1 have it refuse, asks for the deliberate act where §9 does, assigns platform IDs and epochs and writes the succession value from its own record, and shows the endpoint before signing while letting the person set the validity — any span up to the 398-day ceiling of §14.1, which is the receiver's rule: a wallet that offers a longer validity issues leaves every contact refuses (§14.2). A wallet that offers keepsake roots makes them as §2.3 says.
 
 **The record.** Each sentence of this document that states an absolute requirement or prohibition, in the obligatory keywords of BCP 14, has an identifier: its section's number as the section's heading writes it and its place among those sentences of that section, as in `14.3#1` or `9.#4`. `PROOFS.md` in the hdtp-identity repository lists every one beside the test, intrusion scenario or named external artefact that holds it, or the implementation role that does.
 

@@ -107,7 +107,7 @@ property.
 
 ## As the 2.0 draft takes it
 
-The compiled 2.0 draft (branch `hdtp-2.0`, `docs/2.0-compile-notes.md`) takes this SEP as section 8. A newly exposed tool is also withheld from agent calls under a grant that names the integration; a tool whose exposed name is empty in either part, over 64 bytes or already taken is not exposed; an integration grant that an import brings opens nothing until the owner confirms its tools; the column `their_permissions` is gone; and the 1.0 export falls away, since nothing of 2.0 interoperates with 1.x (choice 1).
+The compiled 2.0 draft (branch `hdtp-2.0`, `docs/2.0-compile-notes.md`) takes this SEP as section 8. A newly exposed tool is also withheld from agent calls under a grant that names the integration; a tool whose exposed name is empty in either part, over 64 bytes or already taken is not exposed; an integration grant that an import brings opens nothing until the owner confirms its tools; and the 1.0 export falls away, since nothing of 2.0 interoperates with 1.x (choice 1).
 
 ## Evidence
 

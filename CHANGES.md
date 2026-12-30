@@ -25,7 +25,7 @@ no implementation yet.
   `X-HDTP-SEAL`, client certificates and the codes `identity_required`, `seal_not_accepted` and `unknown_contact` go.
 - **Each key has one purpose**: the leaf's key certifies the host's other keys by short-lived key
   credentials (sections 2 and 14.6). A leaf may change algorithm from the one before it.
-- **Several platforms** may serve one identity, each with an ID (sections 5.4, 9, 14.3).
+- **Several platforms** may serve one identity, each with an ID and an epoch (sections 5.4, 9, 14.3).
 - **Delegation**: agent keys, grants, agent calls and signed receipts (section 15).
 - **The card is a pointer**: root, endpoint and leaf by hash; the chain is fetched (sections 3, 14.4).
 - **Per-tool permissions** for integrations, and no tool added to a grant silently (section 8).

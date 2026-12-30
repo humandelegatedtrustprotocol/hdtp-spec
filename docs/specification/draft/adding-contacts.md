@@ -37,14 +37,13 @@ sequenceDiagram
     BA->>AS: redeem_invite(token, card_B)  [sealed · B's chain]
     Note over AS: chain valid (§14.2)? card_B names the chain (§3)?<br/>token valid? not expired / revoked / uses left?
     alt auto_accept invite
-        AS-->>BA: pending + card_A  [sealed · A's chain]
-        AS->>BA: contact_accepted, at once, with card_A
+        AS-->>BA: accepted + signed card_A + chain_A + granted permissions
         Note over BA: validate chain_A · card_A names it · pin A's root, endpoint and leaf · save vCard to phone book
     else manual approval
-        AS-->>BA: pending + card_A  [sealed · A's chain]
+        AS-->>BA: pending + signed card_A + chain_A
         AS->>A: notify: contact request (Bharat, via "Pune conference" invite)
         A->>AS: approve
-        AS->>BA: contact_accepted(card_A)  [sealed · A's chain]
+        AS->>BA: contact_accepted(card_A, permissions)  [sealed · A's chain]
         Note over BA: caller's root = pinned root · endpoint = pinned endpoint
     end
     Note over AS,BA: both sides active · both phone books updated
@@ -71,7 +70,7 @@ sequenceDiagram
     AS-->>BA: pending
     AS->>A: notify: request from Bharat (unsolicited - always manual)
     A->>AS: approve + choose permission preset
-    AS->>BA: contact_accepted(card_A)  [sealed · A's chain]
+    AS->>BA: contact_accepted(card_A, permissions)  [sealed · A's chain]
     Note over BA: caller's root = the root the vCard B already holds names<br/>endpoint = the card's
 ```
 
@@ -79,7 +78,7 @@ The vCard B received out-of-band is the trust anchor: the `contact_accepted` cal
 
 **What "pin" means.** In both flows the thing pinned is the **root fingerprint**, its succession value (§14.1), and for the platform met the **endpoint** and the latest leaf seen (§3, §14.3). Every later call is validated to that root and checked against that entry.
 
-**Rejection:** declining a request is a demotion, not a deletion. The requester's row moves to `blocked`, so a rejected stranger cannot simply knock again — their next `request_contact` receives the same `{"status": "pending"}` any stranger gets, while nothing is recorded and the owner is never bothered: blocked **MUST** be indistinguishable from never-met (§12). The rejecting side **MAY** tell the peer by calling the pending-tier `contact_rejected` tool (§6.2), the mirror of `contact_accepted`; the default is silence. A requester that receives `contact_rejected` returns its own `pending_out` row to `none` and tells its owner; the host does not ask again by itself.
+**Rejection:** declining a request is a demotion, not a deletion. The requester's row moves to `blocked`, so a rejected stranger cannot simply knock again — their next `request_contact` receives the same `{"status": "pending"}` any stranger gets, while nothing is recorded and the owner is never bothered: blocked **MUST** be indistinguishable from never-met (§12), save to someone who redeems an `auto_accept` invite (§4). The rejecting side **MAY** tell the peer by calling the pending-tier `contact_rejected` tool (§6.2), the mirror of `contact_accepted`; the default is silence. A requester that receives `contact_rejected` returns its own `pending_out` row to `none` and tells its owner; the host does not ask again by itself.
 
 **Two people who ask at once.** A host that asks someone who is not yet a contact records `pending_out` before the call leaves, and asking a person whose own request waits here approves that request instead. A `request_contact` or `redeem_invite` from a root I hold as `pending_out` is that person's yes: the contact becomes active, as `contact_accepted` would have made it. From a root that is already active — a person whose new host has lost the book — it changes nothing. Both are answered `accepted` (§6.2), unless the address waits for the owner (§5.3).
 
@@ -92,13 +91,13 @@ The vCard B received out-of-band is the trust anchor: the `contact_accepted` cal
 When a person moves a platform to another host, the new host holds a fresh leaf naming its own endpoint, under the same platform ID (§9), and a copy of the person's contact book, and nothing of the old host's keys. It reaches each contact from the new address by calling `update_contact` with the new card, in an envelope carrying the new chain. The receiver validates the chain to the root it has pinned — so this is provably the same person — and finds, for that platform, an endpoint different from the one it pinned and a leaf newer than the one it holds. What happens next is the owner's setting, **`accept_new_hosts`**:
 
 - `auto`, the default: the platform's endpoint and leaf are replaced, the call answers `ok`, and the next message flows to the new address; the change is recorded in the owner's audit and shown to the owner as an event — "Alina now writes from a new address" — because a stolen root re-homes contacts in exactly this way, and a person who is told can ask. The default is `auto` because the root's signature on the new leaf is the person's own authorisation of the new host, and asking their contact to confirm what they already signed adds a human step to a question the cryptography has settled.
-- `ask`: the call answers `{"status": "pending"}`, as a `request_contact` or `redeem_invite` from there does; the request appears beside contact requests, naming the contact, the old address and the new one; until the owner decides, every other call from the new address answers `pending_approval`, and the older leaf is finished all the same (§14.3): its calls are answered as a superseded leaf's, nothing is sealed to it, and the host keeps the owner's messages to that platform until the owner decides, reporting them as failed on a refusal. Approving re-pins as `auto` would have, and completes the call that waited: a `contact_accepted` takes effect, and a `request_contact` or `redeem_invite` is answered by calling `contact_accepted` at the new address; rejecting pins nothing: the receiver keeps the refused leaf and answers it from then on as a superseded one (§14.3), and only a later leaf asks again.
+- `ask`: the call answers `{"status": "pending"}`, as a `request_contact` or `redeem_invite` from there does; the request appears beside contact requests, naming the contact, the old address and the new one; until the owner decides, every other call from the new address answers `pending_approval`, and messages to the contact keep going to the old address, where they can fail. Approving re-pins as `auto` would have, and completes the call that waited: a `contact_accepted` takes effect, and a `request_contact` or `redeem_invite` is answered by calling `contact_accepted` at the new address; rejecting pins nothing: the receiver keeps the refused leaf and answers it from then on as a superseded one (§14.3), and only a later leaf asks again.
 
 **After a removal.** A host that is being left, and still holds a valid leaf, could call `remove_contact` at every contact before the new host arrives, and the person would find their contacts gone. A receiver therefore **MUST** keep, for 30 days after a `remove_contact`, the removed root with its succession value and former roots, its entry for each platform (§14.3), and which leaf removed it; inside that window a superseded leaf stays superseded, and any other chain from that root but the removing leaf's is handled as a new address under `ask`, whatever the setting says, since a host that removed a contact and a host that returns cannot both have been the person's wish. A person who removes a contact and returns meets the same question. A root approved after a removal comes back as a new contact, with a preset the owner chooses then.
 
 The rule applies to a root held as active or `pending_out` — a peer may move between my request and their `contact_accepted`: under `auto` the endpoint is re-pinned and the call proceeds in the tier its state earns; under `ask` it waits as above. A requester whose request still waits (`pending_in`) is answered as a guest (§13.3), and its later leaf and address replace the ones it asked with, since the owner has not decided yet.
 
-Either way the old host's leaf — still within its validity, and still in the old host's hands unless it has done what §9 requires — is now *older* than the one pinned, or waiting for the owner, for that platform, so a call from the old address proves nothing (§14.3). A contact the new host could not reach — asleep for the whole validity of the old leaf, or absent from the contact book — needs the card again over a human channel: the person re-shares it, or publishes the QR where people find them, and the next exchange carries the current leaf.
+Once the new leaf is pinned, the old host's leaf — still within its validity, and still in the old host's hands unless it has done what §9 requires — is now *older* than the one pinned for that platform, so a call from the old address proves nothing (§14.3). A contact the new host could not reach — asleep for the whole validity of the old leaf, or absent from the contact book — needs the card again over a human channel: the person re-shares it, or publishes the QR where people find them, and the next exchange carries the current leaf.
 
 ### 5.4 A contact on another platform
 

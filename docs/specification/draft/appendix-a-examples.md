@@ -1,6 +1,6 @@
 ## Appendix A: worked examples
 
-The first example and the two at the end are JSON-RPC messages as they cross the wire. Every other call and answer is shown as it stands inside the envelope (§13.2): the plaintext's `method` and `params`, and the `result` sealed back. Certificates, credentials, signatures and envelope members are shortened with `…`. What MCP itself requires beside these (§6), such as a request's `_meta` and headers and a result's `resultType`, is left out here.
+The first example and the two at the end are JSON-RPC messages as they cross the wire. Every other call and answer is shown as it stands inside the envelope (§13.2): the plaintext's `method` and `params`, and the `result` sealed back. Certificates, credentials, signatures and envelope members are shortened with `…`. Where the MCP revision in use requires them, a result also carries `resultType` and `_meta`; they are left out here.
 
 **Listing tools, as a guest.** A plain `tools/list` needs no envelope and always answers with the guest tier (§6). Every other call is sealed.
 
@@ -19,7 +19,7 @@ The first example and the two at the end are JSON-RPC messages as they cross the
         "additionalProperties": false } } ] } }
 ```
 
-**Redeeming an invite.** Bharat's agent redeems Alina's invite (§4, §5.1), in an envelope that carries Bharat's chain. The answer is `pending`, whether or not the invite auto-accepts (§4), with Alina's card, in an envelope that carries Alina's chain.
+**Redeeming an invite.** Bharat's agent redeems Alina's invite (§4, §5.1), in an envelope that carries Bharat's chain. The invite does not auto-accept, so the answer is `pending`, with Alina's signed card.
 
 ```json
 { "method": "tools/call", "params": {
@@ -32,10 +32,10 @@ The first example and the two at the end are JSON-RPC messages as they cross the
 
 ```json
 { "content": [ { "type": "text",
-    "text": "{\"status\":\"pending\",\"card\":\"BEGIN:VCARD\\r\\n…\\r\\nEND:VCARD\\r\\n\"}" } ] }
+    "text": "{\"status\":\"pending\",\"card\":\"BEGIN:VCARD\\r\\n…\\r\\nEND:VCARD\\r\\n\",\"card_sig\":\"hoqEtTzpoQOTFZ6x…\",\"card_cred\":\"eyJhbGciOi…\",\"chain\":[\"MIIUQD…\",\"MIIV0T…\"]}" } ] }
 ```
 
-Before it pins anything, Bharat's agent validates the chain (§14.2), verifies the envelope under it (§13.2), and checks that the card names it (§3).
+Before it pins anything, Bharat's agent validates the chain (§14.2), checks that the card names it, and verifies the credential and `card_sig` (§3).
 
 **A message.** Alina's agent writes to Bharat's server; Bharat has granted `message.text` (§8).
 
@@ -105,7 +105,7 @@ Before it pins anything, Bharat's agent validates the chain (§14.2), verifies t
 `protected` decodes to the header, and `ct` opens to the plaintext. Bharat already holds Alina's leaf, so it is named by fingerprint, beside the credential of the key that made `sig`:
 
 ```json
-{"cty":"application/hdtp-call+json","kid":"sha256:zCJ2MAykJsOSW0BAAOFRDSisojCaqSSnI_A7-XQtOXE","msg_id":"6d2f…","suite":"HDTP-SEAL-XWING","ts":1799300800,"v":2}
+{"cty":"application/hdtp-call+json","exp":1799301400,"kid":"sha256:zCJ2MAykJsOSW0BAAOFRDSisojCaqSSnI_A7-XQtOXE","msg_id":"6d2f…","suite":"HDTP-SEAL-XWING","ts":1799300800,"v":2}
 ```
 
 ```json
@@ -115,7 +115,7 @@ Before it pins anything, Bharat's agent validates the chain (§14.2), verifies t
 The credential's claims (§14.6):
 
 ```json
-{"exp":1799366400,"jti":"mX3v…","key":{"crv":"Ed25519","kty":"OKP","x":"11qY…"},"nbf":1799280000,"platform":"q83vEjRWeJCrze8SNFZ4kA","purpose":"sign","root":"sha256:…"}
+{"epoch":0,"exp":1799366400,"jti":"mX3v…","key":{"crv":"Ed25519","kty":"OKP","x":"11qY…"},"nbf":1799280000,"platform":"q83vEjRWeJCrze8SNFZ4kA","purpose":"sign","root":"sha256:…"}
 ```
 
 The answer is a tool result whose text is an envelope of the same four members, sealed back to Alina's sealing key; it opens to `{"result": …, "leaf": "sha256:…", "cred": "…"}`.
@@ -129,11 +129,11 @@ The answer is a tool result whose text is an envelope of the same four members, 
 The grant's claims, and those of the receipt that comes back beside the result:
 
 ```json
-{"agent":"Zm9v…","aud":["sha256:…"],"cnst":{"calls":5},"depth":0,"exp":1799304400,"iss":"NzbL…","jti":"c0pR…","nbf":1799300800,"perm":["calendar.availability","calendar.book"],"platform":"q83vEjRWeJCrze8SNFZ4kA","root":"sha256:…","sub":"0ZcO…"}
+{"agent":"Zm9v…","aud":["sha256:…"],"cnst":{"calls":5},"depth":0,"epoch":0,"exp":1799304400,"iss":"NzbL…","jti":"c0pR…","nbf":1799300800,"perm":["calendar.availability","calendar.book"],"platform":"q83vEjRWeJCrze8SNFZ4kA","root":"sha256:…","sub":"0ZcO…"}
 ```
 
 ```json
-{"caller":{"agent":"Zm9v…","platform":"q83vEjRWeJCrze8SNFZ4kA","root":"sha256:…"},"decision":"permit","grant":"c0pR…","iat":1799300802,"jti":"h7Qe…","out":"Vn3s…","platform":"Kx1p…","req":"pZGm…","root":"sha256:…","tool":"book_slot"}
+{"caller":{"agent":"Zm9v…","platform":"q83vEjRWeJCrze8SNFZ4kA","root":"sha256:…"},"decision":"permit","epoch":0,"grant":"c0pR…","iat":1799300802,"jti":"h7Qe…","out":"Vn3s…","platform":"Kx1p…","req":"pZGm…","root":"sha256:…","tool":"book_slot"}
 ```
 
 **A renewed key.** An envelope sealed to a key the host has since replaced is answered in plaintext with the current chain (§14.4); the caller validates it against its pin and seals again.

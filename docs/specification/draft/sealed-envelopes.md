@@ -10,7 +10,7 @@ An envelope is a JSON object of exactly four members, each present and each a JS
 
 | Member | Content |
 |---|---|
-| `protected` | base64url of the canonical-JSON header bytes (the HPKE AAD): `v` (=2), `suite`, `kid` (the fingerprint of the recipient's leaf key, whose leaf carries the sealing key this is sealed to — it names the recipient), `msg_id`, `ts` (integer Unix seconds), `cty` (`application/hdtp-call+json` for requests, `application/hdtp-result+json` for results). There is no `from` and no `to`: the sender is the chain inside the ciphertext, the recipient is the key, and the root in HPKE's `info` (below). |
+| `protected` | base64url of the canonical-JSON header bytes (the HPKE AAD): `v` (=2), `suite`, `kid` (the fingerprint of the recipient's leaf key, whose leaf carries the sealing key this is sealed to — it names the recipient), `msg_id`, `ts`, `exp` (integer Unix seconds; `exp − ts` ≤ 30 days), `cty` (`application/hdtp-call+json` for requests, `application/hdtp-result+json` for results). There is no `from` and no `to`: the sender is the chain inside the ciphertext, the recipient is the key, and the root in HPKE's `info` (below). |
 | `enc` | base64url HPKE encapsulated key, of exactly 1,120 bytes: the 1,088-byte ML-KEM-768 ciphertext, then the 32-byte X25519 ephemeral public key. A receiver **MUST** refuse any other length (`envelope_invalid`) — `sig` covers the three members concatenated with nothing between them, so the suite's own length is what fixes the boundary; without it a byte moved from the end of `enc` to the front of `ct` leaves the signed bytes identical |
 | `ct` | base64url ciphertext of the plaintext payload |
 | `sig` | base64url detached signature by the sender's signing key, or by the agent's key for an agent call (§15.4), over `protected ‖ enc ‖ ct` (the raw byte concatenation of the three decoded members) |
@@ -31,7 +31,7 @@ A receiver **MUST** refuse an envelope whose `suite` is any other (`envelope_inv
 
 **Open.** The AEAD could be AES-256-GCM. Proposed: ChaCha20-Poly1305, because draft-ietf-hpke-pq has published test vectors for exactly this suite. X-Wing itself is an individual Internet-Draft; IANA's HPKE registry lists its number `0x647a` with that draft as the reference, and draft-ietf-hpke-pq, a working group's, is to take the entry over. X-Wing's bytes have not changed since its draft fixed them, but this text can only be released once a stable reference exists.
 
-`msg_id` is **REQUIRED** and **MUST** be non-empty — replay protection keyed on an empty string protects nothing. A protected header carrying a member not listed for its `v`, or one whose type is not the one listed — `v` and `ts` are JSON integers, `suite`, `kid`, `msg_id` and `cty` JSON strings — **MUST** be rejected (`envelope_invalid`): the header is the AAD, and two implementations that disagree about what was signed cannot interoperate.
+`msg_id` is **REQUIRED** and **MUST** be non-empty — replay protection keyed on an empty string protects nothing. A protected header carrying a member not listed for its `v`, or one whose type is not the one listed — `v`, `ts` and `exp` are JSON integers, `suite`, `kid`, `msg_id` and `cty` JSON strings — **MUST** be rejected (`envelope_invalid`): the header is the AAD, and two implementations that disagree about what was signed cannot interoperate.
 
 ### 13.2 The `sealed_call` tool
 
@@ -49,7 +49,7 @@ MCP request metadata (`_meta`) has no place in it, and a plaintext with any othe
 
 `chain` is the sender's leaf and root, base64url DER, leaf first: a proof from the root, and the one way a leaf the receiver holds is updated — when it is present the receiver validates it in full (§14.2) and the pin follows §14.3, a newer leaf replacing the pinned one, an older one proving nothing, a different endpoint being §5.3 and a new platform §5.4. A sender **MUST** carry `chain` on first contact and in its first envelope to each contact after a renewal, and **MAY** carry it at any time. It adds about 19 KB to that one envelope; the small form costs about 2.8 KB for a short message, of which the hybrid sealing is 1.5 KB and the credential 0.8 KB.
 
-`leaf`, the **small form**, is the fingerprint of the sender's leaf key (`sha256:` and 43 base64url characters), and says: verify me under the leaf you already hold. A receiver that holds that leaf for an active or `pending_out` contact, still within its validity and not superseded (§14.3), checks the credential under it and `sig` under the credential's key, and proceeds at the pinned tier and endpoint, with nothing to update; a receiver that cannot — the fingerprint is unknown, it names a blocked contact or a requester whose request still waits, the held leaf has expired or is superseded, the credential is refused, or the signature fails — answers `chain_required`, in plaintext and with no data, and the sender resends with `chain`, once for that call. The answer is the same in every case so that it tells a stranger nothing about who the receiver knows, and a blocked contact meets it exactly as a stranger does. An envelope that carried `chain` is never answered `chain_required`: a chain that fails is `envelope_invalid`. A receiver **MUST NOT** fetch anything to judge an envelope it was sent.
+`leaf`, the **small form**, is the fingerprint of the sender's leaf key (`sha256:` and 43 base64url characters), and says: verify me under the leaf you already hold. A receiver that holds that leaf for an active or `pending_out` contact, still within its validity, checks the credential under it and `sig` under the credential's key, and proceeds at the pinned tier and endpoint, with nothing to update; a receiver that cannot — the fingerprint is unknown, it names a blocked contact or a requester whose request still waits, the held leaf has expired, the credential is refused, or the signature fails — answers `chain_required`, in plaintext and with no data, and the sender resends with `chain`, once for that call. The answer is the same in every case so that it tells a stranger nothing about who the receiver knows, and a blocked contact meets it exactly as a stranger does. An envelope that carried `chain` is never answered `chain_required`: a chain that fails is `envelope_invalid`. A receiver **MUST NOT** fetch anything to judge an envelope it was sent.
 
 The inner call is dispatched to the proven identity's tier, under its permission switchboard (§6.1, §8).
 
@@ -66,13 +66,13 @@ Error results follow the sealing rule too: once a request envelope has been succ
 Receivers **MUST** validate in this order, rejecting at the first failure:
 
 1. Read the envelope (§13.1): exactly the four members, each a JSON string in its canonical base64url. Decode `protected`.
-2. Check that `v` is 2, `suite` is the one of §13.1 and `cty` fits the envelope's position (§13.2).
+2. Check that `v` is 2 and `suite` is the one of §13.1.
 3. Resolve `kid` to a leaf this endpoint holds, with its sealing key, for the identity served at the path the envelope arrived at — the current one, or a superseded one not yet past its `notAfter`. Otherwise answer `certificate_renewed` with the current chain when `kid` names a key this endpoint once held for that identity, and `envelope_invalid` when it never did or holds it for another identity (§14.4).
 4. HPKE-open.
 5. Require the plaintext to carry exactly the members of §13.2.
-6. Find the sender's leaf. With `leaf`, it is the one named among the pins of active and `pending_out` contacts, unless superseded (§14.3), and of two that hold the same key the one whose root the credential names; with `chain`, validate it (§14.2).
+6. Find the sender's leaf. With `leaf`, it is the one named among the pins of active and `pending_out` contacts, and of two that hold the same key the one whose root the credential names; with `chain`, validate it (§14.2).
 7. Check the credential under that leaf (§14.6) and verify `sig` under its key; for an agent call, do both as items 1 and 2 of §15.4 say. With `leaf`, answer `chain_required` to any failure of this step or the last. No pin has changed yet.
-8. Enforce time: `|now − ts| ≤ 300 s`, since every envelope is delivered directly.
+8. Enforce time: `now < exp`, and `|now − ts| ≤ 300 s`, since every envelope is delivered directly.
 9. Resolve the tier (§6.1). With `leaf`, it is that pin's tier and endpoint. With `chain`, when its root is pinned, apply §14.3, §5.3 and §5.4, which may now change the pin; when it is not, apply the guest binding of §13.2.
 10. Enforce `msg_id` idempotency, keyed by the caller, as §6.2 names it, and the `msg_id`: a replayed envelope is acknowledged with its original result, never re-executed.
 11. For an agent call at the contact tier (§15.4 says what another gets), apply `accept_delegated` (§15.5), then check the grants (§15.4), then the effective permissions and the constraints (§15.5).
@@ -80,7 +80,7 @@ Receivers **MUST** validate in this order, rejecting at the first failure:
 
 A failure at a step that names no other answer is `envelope_invalid`, and so is any header whose `v` is not `2`.
 
-Idempotency records for seen `msg_id`s **MUST** be retained until `ts + 300 s`, after which the envelope is refused anyway. Envelope `msg_id`s and the inner call's `msg_id`s are separate namespaces: a replayed envelope and a re-sent inner `msg_id` are recognised independently. One store can hold both by prefixing envelope keys, for example with `env:`.
+Idempotency records for seen `msg_id`s **MUST** be retained until `min(exp, ts + 300 s)` — the end of the window in which the envelope could be presented again and accepted. Nothing later than `ts + 300 s` passes the skew check, so a record held past that point protects nothing, and `exp − ts` can be thirty days: bounding retention by `exp` alone would let a sender choose how long every receiver must remember it. Envelope `msg_id`s and the inner call's `msg_id`s are separate namespaces: a replayed envelope and a re-sent inner `msg_id` are recognised independently. One store can hold both by prefixing envelope keys, for example with `env:`.
 
 The envelopes of a **blocked** sender, and of one whose request still waits (`pending_in`), **MUST** be answered exactly as an unknown sender's — the guest card-binding rules of §13.2 apply and a sealed `tools/list` is rejected `envelope_invalid` — so sealing never becomes an oracle distinguishing blocked from unknown (§12); a guest envelope whose inner call carries no `card` argument, an agent call among them, is likewise rejected `envelope_invalid`, before the tool is looked up.
 
@@ -94,7 +94,7 @@ Every `tools/call` other than `sealed_call` itself **MUST** be sealed. A receive
 
 **Post-quantum: sealing, the transport and the root.** Recorded ciphertext stays closed if either ML-KEM-768 or X25519 holds. A peer link's key exchange is hybrid (§2). The root's signature is hybrid, because the root is pinned for years and cannot be replaced by a renewal. The keys below it are classical: a forger who breaks them needs the computer at that moment, and gains no more than the life of the credential or leaf. Moving them to another algorithm is an entry in §14.1's table and a renewal.
 
-**Metadata is not nothing:** a carrier sees `kid`, timing and sizes, and can tie every message to one recipient key for that leaf's life; an envelope about 19 KB larger than its neighbours shows a first contact or a renewal. The envelope names no sender, but `sig` stands outside the ciphertext: a carrier that already holds a host's signing key, which `cred` gives to every contact and `card_cred` to whoever opens an invite, can test whether that key made a given `sig`.
+**Metadata is not nothing:** a carrier sees `kid`, timing and sizes, and can tie every message to one recipient key for that leaf's life; an envelope about 19 KB larger than its neighbours shows a first contact or a renewal. The envelope names no sender, but `sig` stands outside the ciphertext: a carrier that already holds a host's signing key, which `card_cred` gives to anyone who can read that host's card, can test whether that key made a given `sig`.
 
 **Open.** Carrying `sig` inside the ciphertext would close that test. It is not proposed here, because the receipt (§15.6) and the check of an envelope rest on a signature over the sealed bytes.
 

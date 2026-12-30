@@ -577,7 +577,6 @@ compatibility with 1.x is no constraint. It changes these things here:
 
 - The leaf key no longer signs envelopes. A key of purpose `sign`, certified by the leaf (SEP-0018),
   signs them, so the leaf key only certifies (compile notes, choice 2).
-- The protected header has no `exp`: step 9's 300 seconds from `ts` end every envelope.
 - At a renewal the old leaf key is destroyed and only its sealing key is kept; this SEP kept both
   (choice 32).
 - HPKE's `info` is `HDTP-SEAL-v2` followed by the fingerprint of the recipient's root, so that an

@@ -1,6 +1,6 @@
 ## 6. The agent MCP server and its tools
 
-Every participant exposes one MCP server over HTTPS, by MCP's Streamable HTTP transport. A server **MUST** answer clients of MCP revision 2026-07-28 and **MAY** answer clients of others; a caller **MUST** be able to call a server that implements that revision alone. HDTP is the layer around two of MCP's methods, `tools/list` and `tools/call`, that decides who the caller is and what it may call.
+Every participant exposes one MCP server over HTTPS. HDTP does not fix an MCP revision: a server **MAY** implement any MCP revision whose clients can list and call its tools (`tools/list` and `tools/call`). HDTP is the layer around those two methods that decides who the caller is and what it may call.
 
 **Authorization is the proven chain, resolved to a pinned root** (§2). A sealed call carries its own credential inside the envelope (§13), and no other credential counts: HDTP uses no OAuth and no client certificate on this surface. The identity selects a tier and a permission profile, and `tools/list` returns only what that caller may use. A plain `tools/list`, sent without an envelope, answers with the guest tier's list whoever sends it.
 
@@ -46,17 +46,17 @@ A leaf newer than its platform's pinned one, at the pinned endpoint, replaces it
 
 | Tool | Arguments | Result |
 |---|---|---|
-| `redeem_invite` | `token` (string), `card` (string: the redeemer's vCard text, §3) | `status` (`"accepted"` or `"pending"`); `card`: the issuer's card (§3) |
-| `request_contact` | `card` (string), `note` (string, optional, at most 1024 bytes), `switch` (object, optional, at most 16384 bytes: a move to a new root, §16.5) | `{"status": "pending"}`; or `"accepted"` with the `card`, for a root already known (§5.2) |
+| `redeem_invite` | `token` (string), `card` (string: the redeemer's vCard text, §3) | `status` (`"accepted"` or `"pending"`); `card`, `card_sig`, `card_cred` and `chain`: the issuer's signed card (§3); `permissions` (array of permission names, §8), only when `accepted` |
+| `request_contact` | `card` (string), `note` (string, optional, at most 1024 bytes), `switch` (object, optional, at most 16384 bytes: a move to a new root, §16.5) | `{"status": "pending"}`; or `"accepted"` with the signed card, for a root already known (§5.2) |
 | `sealed_call` | `protected`, `enc`, `ct`, `sig` (strings: the four members of an envelope, §13.1) | an envelope of the same four members, sealed back to the caller (§13.2) |
 
-`redeem_invite` answers an unknown, expired, revoked or used-up token with `invite_invalid`, and every redeemer not yet known with `pending`, under `auto_accept` too, so that the answer does not tell who the issuer knows. A `request_contact` repeated while the first still waits is answered as a stranger's first one is, `pending` unless §12 says `unavailable`, and makes no second request, so that the answer never tells a blocked caller from a stranger. The guest tier's two tools answer at every tier, as §5.2 says, though only a guest's `tools/list` names them. A `contact_accepted` from a contact already active is answered `ok` and changes nothing. A `switch` never changes the answer: a receiver holds it to its bound, answers as it answers any guest's `request_contact`, and runs the checks of §16.5 after that. `sealed_call` is listed at every tier (§13.4).
+`redeem_invite` answers an unknown, expired, revoked or used-up token with `invite_invalid`. A `request_contact` repeated while the first still waits is answered as a stranger's first one is, `pending` unless §12 says `unavailable`, and makes no second request, so that the answer never tells a blocked caller from a stranger. The guest tier's two tools answer at every tier, as §5.2 says, though only a guest's `tools/list` names them. A `contact_accepted` from a contact already active is answered `ok` and changes nothing. A `switch` never changes the answer: a receiver holds it to its bound, answers as it answers any guest's `request_contact`, and runs the checks of §16.5 after that. `sealed_call` is listed at every tier (§13.4).
 
 **Pending tier** (the caller is someone I asked to be my contact)
 
 | Tool | Arguments | Result |
 |---|---|---|
-| `contact_accepted` | `card` (string, optional: the accepter's vCard) | `{"status": "ok"}` |
+| `contact_accepted` | `card` (string, optional: the accepter's vCard), `permissions` (array of permission names, optional: what the accepter grants me) | `{"status": "ok"}` |
 | `contact_rejected` | `reason` (string, optional, at most 1024 bytes) | `{"status": "ok"}` |
 
 **Contact tier** (each tool present only if permitted for this caller, §8)
@@ -68,7 +68,7 @@ A leaf newer than its platform's pinned one, at the pinned endpoint, replaces it
 | `get_status` | `status.view` | none | `status`: `"available"`, `"busy"`, `"dnd"` or `"offline"` |
 | `update_contact` | (always) | `card` (string: the caller's new card) | `{"status": "ok"}` — a card refresh, or `{"status": "pending"}` from a new address or platform under `ask` (§5.3, §5.4). The caller's chain is the authority: a card that does not name it (§3) **MUST** be refused `bad_request` |
 | `remove_contact` | (always) | none | `{"status": "ok"}` |
-| `get_card` | (always) | none | `card`: the identity's current card on this platform (§3); `limits` (§12). The envelope always carries the chain, which is how a caller that cannot verify a result gets it (§13.2) |
+| `get_card` | (always) | none | `card`, `card_sig`, `card_cred` and `chain`: the identity's current signed card on this platform (§3) — always the chain, which is how a caller that cannot verify a result gets it (§13.2); `limits` (§12) |
 
 An agent call (§15.4) reaches the contact tier only, and there only a tool that a permission gates (§15.5).
 

@@ -289,7 +289,6 @@ with these changes:
 - There is no 1.0 contact in 2.0 (the owner's decision of 2026-12-24), so the Wire section's rule for
   1.0 contacts falls away, and with mTLS no longer the way calls travel, an agent call is always the
   sealed call this SEP describes.
-- The claim `epoch` of a grant and of a receipt is gone, with the epoch itself (SEP-0018).
 - A tool's name is at most 64 bytes, and a receipt leaves out a `tool` or a `grant` it cannot name.
 
 ## Evidence

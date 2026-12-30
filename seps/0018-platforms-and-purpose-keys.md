@@ -240,7 +240,6 @@ The compiled 2.0 draft (branch `hdtp-2.0`, `docs/2.0-compile-notes.md`) takes th
 - The TLS leaf is dropped, which answers open question 1: the owner dropped mTLS on 2026-12-27, so
   endpoints use an ordinary web certificate and the purpose `tls` is not defined (choice 3).
 - Endpoint descriptors are left out until the A2A binding they serve is written (choice 12).
-- `card_sig`, `card_cred` and the chain come with a card on the invite landing only: inside an envelope its own signature covers the card.
 - Open question 3 is proposed there, still open: a conversation stays on the platform where it was
   last used, and a new one goes to the first platform pinned until the owner changes it (choice 15).
 - Open question 5 is answered: JWS, one parser for every signed object (SEP-0019).
@@ -251,7 +250,6 @@ The compiled 2.0 draft (branch `hdtp-2.0`, `docs/2.0-compile-notes.md`) takes th
 - A trustee's move pins the platform it arrives with; the others are met again as new platforms
   (choice 16). A wallet restored from its backup can rebuild its ledger from the platform's own chain
   (choice 33).
-- The epoch and the reset are left out: `notBefore` already orders a platform's leaves, and a credential ends with the leaf that signed it, so a renewal done at once does what a reset did.
 
 ## Evidence
 

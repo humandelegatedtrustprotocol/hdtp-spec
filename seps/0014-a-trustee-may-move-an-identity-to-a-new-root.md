@@ -805,7 +805,6 @@ that a trustee signs every hand-over. The compiled 2.0 draft (branch `hdtp-2.0`,
 - A move pins the platform it arrives with; the person's other platforms are met again as new ones
   (SEP-0018; choice 16).
 - The closing date is held to each host's own clock (choice 29).
-- A contact contested by a leaf's value still follows a move by the trustee pinned for it, where MUST 16 stopped it.
 - The trustee's history leaves out what concerns one person. A bucket lists for each root
   the switch from it, or else the delegation or release of its lineage, and no longer its serial; and a switch
   counts under any key of the walk when it is listed (choice 31).

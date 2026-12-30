@@ -36,4 +36,4 @@
 - [HPKEPQ](https://datatracker.ietf.org/doc/draft-ietf-hpke-pq/) — Post-Quantum and Post-Quantum/Traditional Hybrid Algorithms for HPKE — R. Barnes; D. Connolly — 2026
 - [BIP39](https://github.com/bitcoin/bips/blob/master/bip-0039.mediawiki) — Mnemonic code for generating deterministic keys — M. Palatinus; P. Rusnak; A. Voisine; S. Bowe — 2013
 - [WEBAUTHN](https://www.w3.org/TR/webauthn-3/) — Web Authentication: An API for accessing Public Key Credentials, Level 3 — World Wide Web Consortium — 2026
-- [MCP](https://modelcontextprotocol.io/specification/2026-07-28/) — Model Context Protocol Specification, revision 2026-07-28 — Model Context Protocol — 2026
+- [MCP](https://modelcontextprotocol.io/specification/) — Model Context Protocol Specification — Model Context Protocol — n.d.

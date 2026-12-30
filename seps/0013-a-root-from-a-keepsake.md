@@ -492,8 +492,7 @@ begins `0x00` with a second byte below `0x80`: its root passes the §14.1 profil
 
 The compiled 2.0 draft (branch `hdtp-2.0`, `docs/2.0-compile-notes.md`) takes this SEP as section 2.3
 and answers its open question 10 as the SEP recommends: the keepsake root's `notBefore` is the moment
-it was made, printed on the card, which drops one derived value. The serial (question 11) is the first
-8 bytes of `T`, a zero first byte written as `0x01`, which drops the windows and the redraw. Its certificate needs ML-DSA's
+it was made, printed on the card, which drops one derived value. Its certificate needs ML-DSA's
 deterministic variant, since the 2.0 root is hybrid (choice 17). The compile notes ask the owner
 whether the keepsake stays in 2.0 at all, since it is the longest optional part.
 
