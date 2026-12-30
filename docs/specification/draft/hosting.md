@@ -124,7 +124,7 @@ root,name,display_name,status,was_active,permissions,their_permissions,accept_de
 | `accept_new_hosts` | `auto` or `ask` (§5.3) |
 | `root_cert` | optional: the sha256 of the root certificate, a file of `certs/`, which hashes to `root` |
 | `succession` | the pinned succession value, in the text form of a card's `X-HDTP-SUCCESSION` (§3); empty for a contact pinned by a classical root and still waiting (§16.6), and for no other |
-| `contested` | `true` or `false` (§16.5, §16.7) |
+| `contested` | `false`; `leaf`, by a leaf's value (§16.7); or `faces`, by two faces, which stands over `leaf` (§16.5) |
 | `former_roots` | fingerprints, oldest first, separated by spaces; empty for most (§16.5) |
 | `switch_serial`, `switch_hash` | the last switch applied: its serial and the base64url of its hash; both empty for most |
 | `added` | RFC 3339 |
