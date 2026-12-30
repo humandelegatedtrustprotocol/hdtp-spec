@@ -26,7 +26,7 @@ def git(*args):
 
 def load_spec(ref, version):
     if version is not None and not re.fullmatch(r"\d+\.\d+", version):
-        raise ValueError("--version must name a released X.Y directory")
+        raise SystemExit("--version must name a released X.Y directory; the draft is not compiled to RFCXML")
     data = json.loads(subprocess.check_output(
         ["node", HERE / "source.mjs", ref, version or ""], cwd=REPO))
     if not data["references"]:
@@ -327,9 +327,9 @@ def build_tree(bundle, version, doc_date, author_email=None, graphical=False):
     elt(provenance, "eref", f"source commit {commit[:12]}", target=(
         BLOB_URL + f"{commit}/docs/specification/{directory}/index.md")).tail = "."
     if bundle["referenceRef"] != commit:
-        t = elt(intro, "t", "The historical source predates the shared bibliography. Its references are rendered from the ")
+        t = elt(intro, "t", "The source commit has no bibliography of its own for this version. Its references are rendered from the ")
         elt(t, "eref", "build revision's bibliography", target=(
-            BLOB_URL + f"{bundle['referenceRef']}/docs/specification/references.md")).tail = "."
+            BLOB_URL + f"{bundle['referenceRef']}/docs/specification/{directory}/references.md")).tail = "."
     appendices = []
     for page in files[1:]:
         name = page["name"]

@@ -29,7 +29,7 @@ is one of the carriers §3 names.
 
 ## Specification changes
 
-§3 *Contact cards*, in `docs/specification/1.0/` and identically in `draft/`, gains one paragraph, after the intake paragraph:
+§3 *Contact cards*, in `docs/specification/1.0/` and identically in `draft-1/`, gains one paragraph, after the intake paragraph:
 
 > **Reading a card.** A reader unfolds a card as RFC 6350, Section 3.2 says — a line break (CRLF or
 > LF) followed by one space or tab is removed — and splits it into lines at CRLF or LF. A line

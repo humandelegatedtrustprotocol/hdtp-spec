@@ -1,6 +1,6 @@
 // Proves Appendix B: checks every vector does what the spec says.
 // Reads the vectors from the specification itself (site/spec-source.mjs: the newest released
-// version, and the draft's `invalid_envelopes`), so the bytes in the document are the bytes proven.
+// version, and its major's draft's `invalid_envelopes`), so the bytes in the document are the bytes proven.
 import { readFileSync, existsSync } from 'node:fs';
 import { createPrivateKey, createPublicKey, X509Certificate } from 'node:crypto';
 import { open, verifyDetached, suiteForLeaf, suiteForKey, sealDeterministic, signDetached } from './lib/hpke.mjs';
@@ -14,7 +14,7 @@ import { appendixB } from './lib/appendix.mjs';
 import { ARTICLE, stated } from './lib/stated.mjs';
 import { execFileSync } from 'node:child_process';
 import { splitSpec } from '../site/markdown.mjs';
-import { readSpec, root, current } from '../site/spec-source.mjs';
+import { readSpec, root, current, drafts, draftOf, majorOf } from '../site/spec-source.mjs';
 import { licence } from '../site/licence.mjs';
 
 const spec = readSpec();
@@ -25,6 +25,9 @@ const [vec] = blocks;
 // below open under what the document says, not under a second copy of the label written here.
 const INFO = Buffer.from(stated(spec).info[0] ?? '');
 
+// The draft of the released major carries these vectors too. A draft of another major carries none until
+// they are made; what it states about itself is still held to its own major, below.
+const major = majorOf(current()), draft = draftOf(major);
 let failures = 0, checks = 0;
 const ok = (cond, what) => { checks++; if (!cond) { failures++; console.log('  FAIL ' + what); } };
 
@@ -37,8 +40,8 @@ if (!vec) {
     ok(generated === JSON.stringify(vec), `${current()} carries the generated vectors unchanged`);
     // The draft carries the release's block and the `invalid_envelopes` made from its envelopes
     // (vectors/gen.mjs splices into both).
-    if (existsSync(new URL('../docs/specification/draft/index.md', import.meta.url))) {
-      ok(JSON.stringify(appendixB(readSpec(root, 'draft')).blocks[0]?.value) === JSON.stringify(draftVectors(JSON.parse(generated))), 'the draft carries the generated vectors and their invalid_envelopes unchanged');
+    if (draft) {
+      ok(JSON.stringify(appendixB(readSpec(root, draft)).blocks[0]?.value) === JSON.stringify(draftVectors(JSON.parse(generated))), 'the draft carries the generated vectors and their invalid_envelopes unchanged');
     }
   }
   const der = Object.fromEntries(Object.entries(vec.certificates).map(([k, c]) => [k, Buffer.from(c.der_hex, 'hex')]));
@@ -133,7 +136,7 @@ if (!vec) {
   // is read at its last occurrence. Each entry is `sealed_call`'s arguments as text, read as they
   // arrive by a receiver holding the recipient's leaf key with Alina pinned at her leaf, and each
   // entry's envelope, written once with each member, opens there.
-  const draftVec = existsSync(new URL('../docs/specification/draft/index.md', import.meta.url)) ? appendixB(readSpec(root, 'draft')).blocks[0]?.value : null;
+  const draftVec = draft ? appendixB(readSpec(root, draft)).blocks[0]?.value : null;
   if (draftVec) {
     console.log("a closed envelope (§13.1): the draft's invalid_envelopes");
     const leafKey = (name) => { const priv = createPrivateKey({ key: Buffer.from(draftVec.leaf_keys_pkcs8_hex[name], 'hex'), format: 'der', type: 'pkcs8' }); return { priv, pub: createPublicKey(priv) }; };
@@ -568,29 +571,26 @@ console.log('what the text states about versions and its vectors, against the by
     renewed: vec.certificate_renewed_cases.length, discarded: vec.certificate_renewed_cases.filter((c) => c.expect === 'discard').length,
     envelopes: vec.envelopes.length,
   };
-  for (const dir of [current(), 'draft']) {
-    // A released version is a directory that exists; draft/ may be absent between releases. A directory
-    // that is there without its index is a version nothing here can read, so it fails, never skips.
-    const dirThere = existsSync(new URL(`../docs/specification/${dir}/`, import.meta.url));
-    const indexThere = existsSync(new URL(`../docs/specification/${dir}/index.md`, import.meta.url));
-    if (!dirThere && dir === 'draft') continue;
-    ok(indexThere, `${dir}: docs/specification/${dir}/ has no index.md, so nothing it states is held`);
-    if (!indexThere) continue;
-    counts.invalidEnvelopes = appendixB(readSpec(root, dir)).blocks[0]?.value?.invalid_envelopes?.length ?? null;
+  for (const dir of [current(), ...drafts()]) {
+    // A draft of another major is held to its own major, and has no vectors to count.
+    const own = majorOf(dir), next = own !== major, { blocks } = appendixB(readSpec(root, dir));
+    if (next) console.log(`  ${dir} is of major ${own} and has no vectors yet: only what it states about itself is checked`);
+    if (next) ok(blocks.length === 0, `${dir}: Appendix B holds vectors and nothing here checks them`);
+    counts.invalidEnvelopes = blocks[0]?.value?.invalid_envelopes?.length ?? null;
     const said = stated(readSpec(root, dir));
     const schemaPath = new URL(`../schema/${dir}/schema.json`, import.meta.url);
-    const exportV = existsSync(schemaPath) ? String(JSON.parse(readFileSync(schemaPath, 'utf8')).$defs.ExportManifest.properties.hdtp_export.const) : undefined;
+    const exportV = next ? own : existsSync(schemaPath) ? String(JSON.parse(readFileSync(schemaPath, 'utf8')).$defs.ExportManifest.properties.hdtp_export.const) : undefined;
     ok(exportV !== undefined, `${dir}: schema/${dir}/schema.json gives the export's version`);
     // A floor under each, so a scan that found nothing cannot pass: the sentences are there today.
-    for (const [what, got, want, floor] of [['an envelope\'s v', said.envelope, envelopeV, 4], ['a card\'s major', said.card, cardMajor, 4], ['hdtp_export', said.exported, exportV, 2]]) {
+    for (const [what, got, want, floor] of [['an envelope\'s v', said.envelope, next ? own : envelopeV, 4], ['a card\'s major', said.card, next ? own : cardMajor, 4], ['hdtp_export', said.exported, exportV, 2]]) {
       ok(got.length >= floor, `${dir}: the text states ${what} ${got.length} times, fewer than ${floor}: the scan is broken, or the sentences went`);
       ok(got.every((g) => g === want), `${dir}: the text states ${what} as ${JSON.stringify(got)}; the bytes say ${want}`);
     }
-    ok(said.info.length === 1 && said.info[0] === INFO.toString(), `${dir}: one sentence defines the HPKE info string, and it is the one the envelopes open under: ${JSON.stringify(said.info)}`);
-    ok(said.infoLabels.length >= 2 && said.infoLabels.every((l) => l === said.info[0]), `${dir}: every spelling of the info label is that string: ${JSON.stringify([...new Set(said.infoLabels)])}`);
+    ok(said.info.length === 1 && said.info[0] === (next ? `HDTP-SEAL-v${own}` : INFO.toString()), `${dir}: one sentence defines the HPKE info string, and it is the one the envelopes open under: ${JSON.stringify(said.info)}`);
+    ok((next || said.infoLabels.length >= 2) && said.infoLabels.every((l) => l === said.info[0]), `${dir}: every spelling of the info label is that string: ${JSON.stringify([...new Set(said.infoLabels)])}`);
     ok(said.generations.length === 0, `${dir}: the prose names a generation by a bare number: ${said.generations.join(', ')}`);
     ok(said.articles.length === 0, `${dir}: the text writes "a" before the name, which takes "an": ${said.articles.join(', ')}`);
-    for (const [k, want] of Object.entries(counts)) ok(said.counts[k] === want, `${dir}: Appendix B's paragraph says ${said.counts[k]} for ${k}; the vectors hold ${want}`);
+    if (!next) for (const [k, want] of Object.entries(counts)) ok(said.counts[k] === want, `${dir}: Appendix B's paragraph says ${said.counts[k]} for ${k}; the vectors hold ${want}`);
   }
   // The same article, in every other tracked text of this repository (a rename leaves "a" where the
   // old name took it). Where git cannot list the tree — an export with no .git — only the text is held.

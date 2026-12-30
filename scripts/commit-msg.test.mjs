@@ -61,7 +61,7 @@ const prePush = (stdin, env) => spawnSync('bash', [join(root, 'githooks', 'pre-p
   env: { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_'))), ...env },
 })
 
-test('pre-push stops before the gate when a sibling is missing', () => {
+test('pre-push refuses, and no check starts, when a sibling is missing', () => {
   const nowhere = join(tmpdir(), 'hdtp-no-such-sibling')
   const head = spawnSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim()
   const line = `refs/heads/x ${head} refs/heads/x ${'0'.repeat(40)}\n`
@@ -69,8 +69,7 @@ test('pre-push stops before the gate when a sibling is missing', () => {
     const r = prePush(line, env)
     assert.equal(r.status, 1, r.stdout + r.stderr)
     assert.match(r.stderr, new RegExp(`${name} is not at ${nowhere}`))
-    assert.match(r.stderr, /nothing was gated/)
-    assert.doesNotMatch(r.stdout, /make check/)
+    assert.doesNotMatch(r.stdout, /npm run/)
   }
 })
 

@@ -17,20 +17,21 @@ down as a SEP before it becomes text.
 ## How the specification changes
 
 - **The text.** A released version lives in `docs/specification/<X.Y>/`; the next one is written
-  in `docs/specification/draft/`. `CHANGES.md` records what each released version changed.
+  in `docs/specification/draft/`, and the next one of an earlier major that is still worked on, in
+  `docs/specification/draft-<X>/`: `draft-1/` for 1.x. `CHANGES.md` records what each released version changed.
 - **Versions** are `X.Y.Z`, written once, in the version line of the index page:
   - Z is the usual increment: a correction or clarification. Within 1.0 it may change what an
     implementation writes or accepts; `CHANGES.md` marks each such change. It may be made in a
     released version's directory.
   - Y is a deliberate release of accumulated work, judged ready to stand as one. It is written in
-    `draft/` and released as a new `X.Y` directory.
+    its major's draft and released as a new `X.Y` directory.
   - X is a new protocol generation that breaks the wire, and the only bump that moves the card's
     `X-HDTP-VERSION`, an envelope's `v` and an export's `hdtp_export`.
   - While a version is being written its line carries `-draft` (`1.0.2-draft`); releasing drops the
     suffix and tags `vX.Y.Z`.
 - **Enhancement proposals.** A change to what an implementation must do — a new tool, a new rule, a
   change on the wire — starts as a SEP. `seps/README.md` is the process: how a SEP is written,
-  reviewed, accepted or rejected, and how an accepted one becomes text in `draft/`.
+  reviewed, accepted or rejected, and how an accepted one becomes text in the draft it targets.
 - **Evidence.** The text is held by local gates (`CONTRIBUTING.md`, "Gates and where they run").
   GitHub Actions also checks the PDF, web HTML and RFCXML builds; it does not publish the whitepaper:
   - in this repository, `make check` runs `npm run vectors:check` (the vectors of Appendix B

@@ -217,7 +217,7 @@ part of that is written into §9.2 here.
 | 6, 7 | hdtp-identity 0.8.2's export tests on both ports: `MAoCAQAwAwYBAAQA` as a thread id and as a `msg_id`, re-issued alike in `threads.csv` and `messages.jsonl`, an id already re-issued re-issued again, and an outgoing key-shaped `msg_id` refused |
 | The migration | the node's `TestTheWipeDeletesEveryConversationOfNeitherFormAndOnlyThose`: a stored thread of neither form goes with its messages, change rows and read marker, and a thread of a form is untouched (the control); the cloud's migration 1005 test: each thread of neither form goes with its messages, files and read marker, the rest and every acknowledgment stay |
 
-The new MUSTs are in `docs/specification/draft/`. hdtp-identity's MUST registry reads the newest
+The new MUSTs are in `docs/specification/draft-1/`. hdtp-identity's MUST registry reads the newest
 released version, 1.0.1, so it holds them when 1.0.2 is released, not before.
 
 The spec repository's vectors do not change: no envelope, certificate or card carries a `thread_id`,

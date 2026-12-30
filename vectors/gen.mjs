@@ -1,8 +1,8 @@
 // Generates the vectors of Appendix B deterministically: every key derives from a label.
 // Output: vectors/hdtp-1.0-vectors.json. Run `node vectors/check.mjs` to prove them against the specification.
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { root, current, versionDir, pagesOf } from '../site/spec-source.mjs';
+import { root, current, draftOf, majorOf, versionDir, pagesOf } from '../site/spec-source.mjs';
 import { seed, ed25519FromSeed, p256FromSeed, pkcs8Of, spkiOf, fingerprint, b64url, PRF_SALT, deriveSeed } from './lib/keys.mjs';
 import { buildRoot, buildLeaf, fingerprintOf, parse } from './lib/x509.mjs';
 import { signDetached, suiteForLeaf, recipientOf, sealDeterministic } from './lib/hpke.mjs';
@@ -183,14 +183,14 @@ const json = JSON.stringify(out, null, 2);
 writeFileSync(path, json + '\n');
 
 // And into Appendix B, because the document is what implementations read: of the newest released
-// version, and of the draft, which carries the same vectors and the raw-text `invalid_envelopes` of
+// version, and of its major's draft, which carries the same vectors and the raw-text `invalid_envelopes` of
 // §13.1 made from them. `check.mjs` asserts both; it used to be the only thing standing between a
 // regenerated file and a spec still carrying yesterday's bytes, which is a gate reporting a mistake
 // rather than preventing one.
-for (const version of [current(), 'draft']) {
-  const block = version === 'draft' ? JSON.stringify(draftVectors(out), null, 2) : json;
+const draft = draftOf(majorOf(current()));
+for (const version of [current(), draft].filter(Boolean)) {
+  const block = version === draft ? JSON.stringify(draftVectors(out), null, 2) : json;
   const dir = versionDir(root, version);
-  if (!existsSync(join(dir, 'index.md'))) continue;
   // The page that holds the appendix, read by the one rule the checker reads it by
   // (lib/appendix.mjs): the end marker after the heading, every fence closed, the block JSON.
   const page = pagesOf(readFileSync(join(dir, 'index.md'), 'utf8')).map((p) => join(dir, p)).find((p) => readFileSync(p, 'utf8').includes('## Appendix B'));

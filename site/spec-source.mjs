@@ -5,7 +5,8 @@
 // The text of a version lives in docs/specification/<version>/: `index.md` (the title, the
 // `**Version X.Y.Z · date**` line, the introduction and a "Table of contents" of links) and one page
 // per top-level section, in the order those links give. A numbered directory (`1.0`) is a released
-// version, and holds every X.Y.Z of it; `draft` is where the next one is written. The document a
+// version, and holds every X.Y.Z of it; `draft` is where the next one is written, and `draft-<major>`
+// the next one of an earlier major that is still being worked on beside it. The document a
 // reader means by "the specification" is the index followed by its pages, joined as they are.
 import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
@@ -15,6 +16,7 @@ import { fileURLToPath } from 'node:url'
 export const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 export const SPEC_DIR = 'docs/specification'
 const NUMBERED = /^\d+\.\d+$/
+export const isDraft = (dir) => /^draft(-\d+)?$/.test(dir)
 const numberedVersions = (names) => names.filter((d) => NUMBERED.test(d))
   .sort((a, b) => a.split('.').map(Number).reduce((c, x, i) => c || x - b.split('.').map(Number)[i], 0))
 
@@ -45,6 +47,11 @@ export function current(base = root) {
   if (!all.length) throw new Error(`no released version under ${join(base, SPEC_DIR)}`)
   return all.at(-1)
 }
+
+// The drafts under `base`; the major a version's index page states; and the draft of one major, if any.
+export const drafts = (base = root) => readdirSync(join(base, SPEC_DIR)).filter(isDraft)
+export const majorOf = (version, base = root) => /^\*\*Version (\d+)\./m.exec(readFileSync(join(versionDir(base, version), 'index.md'), 'utf8'))[1]
+export const draftOf = (major, base = root) => drafts(base).find((dir) => majorOf(dir, base) === major)
 
 // The directory of `version` under `base`.
 export const versionDir = (base = root, version = current(base)) => join(base, SPEC_DIR, version)
@@ -80,8 +87,9 @@ export function readSpecAt(commit, version, base = root) {
 
 // A human-readable bibliography for all renderers. One Markdown entry carries the
 // citation ID, URL, title, credited authors and year; RFC series IDs/DOIs derive
-// from the ID at render time. Historical tags can predate the shared catalogue.
-export const REFERENCES = `${SPEC_DIR}/references.md`
+// from the ID at render time. Each version has its own, beside its pages: `references.md`, which the
+// index does not link.
+export const referencesPath = (dir) => `${SPEC_DIR}/${dir}/references.md`
 
 export function parseReferences(markdown) {
   const groups = []
@@ -114,15 +122,17 @@ export function loadSpecBundleAt(ref, version, base = root) {
   const git = (...args) => execFileSync('git', ['-C', base, ...args], { encoding: 'utf8', maxBuffer: 1 << 26 })
   const commit = git('rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`).trim()
   const dir = version ?? currentAt(commit, base)
-  if (!NUMBERED.test(dir) && dir !== 'draft') throw new Error(`Invalid spec directory: ${dir}`)
+  if (!NUMBERED.test(dir) && !isDraft(dir)) throw new Error(`Invalid spec directory: ${dir}`)
   const hasPath = (at, path) => git('ls-tree', '--name-only', at, '--', path).trim() === path
   const index = `${SPEC_DIR}/${dir}/index.md`
   if (!hasPath(commit, index)) throw new Error(`${ref} has no ${index}`)
-  // A historical tag can select the protocol bytes exactly while using the
-  // checked-out build revision's committed bibliography. Never read uncommitted data.
-  const referenceRef = hasPath(commit, REFERENCES) ? commit
-    : (base === root && hasPath('HEAD', REFERENCES)) ? git('rev-parse', 'HEAD').trim() : null
-  const bibliography = referenceRef ? git('show', `${referenceRef}:${REFERENCES}`) : ''
+  // A tag older than its version's bibliography takes the one the checked-out build revision has
+  // committed for that version. An older draft takes none: today's is of another text. Never read
+  // uncommitted data.
+  const path = referencesPath(dir)
+  const referenceRef = hasPath(commit, path) ? commit
+    : (base === root && !isDraft(dir) && hasPath('HEAD', path)) ? git('rev-parse', 'HEAD').trim() : null
+  const bibliography = referenceRef ? git('show', `${referenceRef}:${path}`) : ''
   return { commit, dir, files: readSpecFilesAt(commit, dir, base), referenceRef,
     bibliography, references: parseReferences(bibliography) }
 }

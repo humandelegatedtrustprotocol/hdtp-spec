@@ -43,5 +43,6 @@ would hold to nothing:
 
 ## Versions
 
-Until the draft changes the wire, `1.0/` and `draft/` are generated from the same contract and are
+The contract describes 1.x, so its draft is `draft-1/`, and 2.0 has no schema yet. Until that draft
+changes the wire, `1.0/` and `draft-1/` are generated from the same contract and are
 the same apart from their `$id` and `title`.

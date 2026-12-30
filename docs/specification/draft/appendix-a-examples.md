@@ -1,8 +1,8 @@
 ## Appendix A: worked examples
 
-The examples are JSON-RPC messages as they cross the wire, each sent over HTTPS with the caller's chain as its TLS client certificate (§2), except the sealed call at the end. Certificates, signatures and envelope members are shortened with `…`; Appendix B holds them whole, and Alina's card is its `signed_card`. Where the MCP revision in use requires them, a result also carries `resultType` and `_meta`; they are left out here.
+The first example and the two at the end are JSON-RPC messages as they cross the wire. Every other call and answer is shown as it stands inside the envelope (§13.2): the plaintext's `method` and `params`, and the `result` sealed back. Certificates, credentials, signatures and envelope members are shortened with `…`. What MCP itself requires beside these (§6), such as a request's `_meta` and headers and a result's `resultType`, is left out here.
 
-**Listing tools, as a guest.** The caller's root is pinned nowhere, so the guest tier answers (§6.1). The card of this host asks for sealing, so `sealed_call` is listed.
+**Listing tools, as a guest.** A plain `tools/list` needs no envelope and always answers with the guest tier (§6). Every other call is sealed.
 
 ```json
 { "jsonrpc": "2.0", "id": 1, "method": "tools/list" }
@@ -19,28 +19,28 @@ The examples are JSON-RPC messages as they cross the wire, each sent over HTTPS 
         "additionalProperties": false } } ] } }
 ```
 
-**Redeeming an invite.** Bharat's agent redeems Alina's invite (§4, §5.1). The invite does not auto-accept, so the answer is `pending`, with Alina's signed card and chain.
+**Redeeming an invite.** Bharat's agent redeems Alina's invite (§4, §5.1), in an envelope that carries Bharat's chain. The answer is `pending`, whether or not the invite auto-accepts (§4), with Alina's card, in an envelope that carries Alina's chain.
 
 ```json
-{ "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
+{ "method": "tools/call", "params": {
     "name": "redeem_invite",
     "arguments": {
       "token": "3f9c2a7b51e04d8c9a6f0b2e7d1c4a85",
-      "card": "BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Bharat Mehta\r\nX-HDTP-VERSION:1\r\nX-HDTP-CERT:MIIB…\r\nX-HDTP-SEAL:required\r\nEND:VCARD\r\n"
+      "card": "BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Bharat Mehta\r\nX-HDTP-VERSION:2\r\nX-HDTP-ROOT:sha256:…\r\nX-HDTP-ENDPOINT:https://bharat.example/mcp\r\nX-HDTP-LEAF:sha256:…\r\nX-HDTP-LEAF-NOT-BEFORE:2027-01-10T08:00:00Z\r\nX-HDTP-SUCCESSION:none\r\nEND:VCARD\r\n"
     } } }
 ```
 
 ```json
-{ "jsonrpc": "2.0", "id": 2, "result": { "content": [ { "type": "text",
-    "text": "{\"status\":\"pending\",\"card\":\"BEGIN:VCARD\\r\\nVERSION:4.0\\r\\nFN:Alina Rao\\r\\nX-HDTP-VERSION:1\\r\\nX-HDTP-CERT:MIIBuTCCAW…\\r\\nX-HDTP-SEAL:required\\r\\nEND:VCARD\\r\\n\",\"card_sig\":\"hoqEtTzpoQOTFZ6x…\",\"chain\":[\"MIIBuTCCAW…\",\"MIIBMTCB5K…\"]}" } ] } }
+{ "content": [ { "type": "text",
+    "text": "{\"status\":\"pending\",\"card\":\"BEGIN:VCARD\\r\\n…\\r\\nEND:VCARD\\r\\n\"}" } ] }
 ```
 
-Before it pins anything, Bharat's agent validates the chain (§14.2) — the root's fingerprint equals the issuer key identifier of the card's certificate, the leaf is the card's `X-HDTP-CERT`, and the leaf names the endpoint it will call from now on — and verifies `card_sig` (§3).
+Before it pins anything, Bharat's agent validates the chain (§14.2), verifies the envelope under it (§13.2), and checks that the card names it (§3).
 
 **A message.** Alina's agent writes to Bharat's server; Bharat has granted `message.text` (§8).
 
 ```json
-{ "jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {
+{ "method": "tools/call", "params": {
     "name": "send_message",
     "arguments": {
       "msg_id": "b2f6b7f0-3f0a-4d55-9f6e-2a1c9d4e8a11",
@@ -52,50 +52,22 @@ Before it pins anything, Bharat's agent validates the chain (§14.2) — the roo
 ```
 
 ```json
-{ "jsonrpc": "2.0", "id": 7, "result": { "content": [ { "type": "text",
-    "text": "{\"thread_id\":\"0f6e2c1a-7d4b-4f0e-9a51-3c2b8d9e4f10\",\"status\":\"delivered\"}" } ] } }
+{ "content": [ { "type": "text",
+    "text": "{\"thread_id\":\"0f6e2c1a-7d4b-4f0e-9a51-3c2b8d9e4f10\",\"status\":\"delivered\"}" } ] }
 ```
 
 **A refusal.** Bharat has not granted `message.media`, so `send_media` is not in Alina's `tools/list`, and a call to it is refused (§6.2).
 
 ```json
-{ "jsonrpc": "2.0", "id": 8, "result": { "isError": true, "content": [ { "type": "text",
-    "text": "{\"code\":\"permission_denied\"}" } ] } }
+{ "isError": true, "content": [ { "type": "text",
+    "text": "{\"code\":\"permission_denied\"}" } ] }
 ```
 
 **A spent budget.** The per-contact budget holds no call; one refills in 3 seconds (§12).
 
 ```json
-{ "jsonrpc": "2.0", "id": 9, "result": { "isError": true, "content": [ { "type": "text",
-    "text": "{\"code\":\"rate_limited\",\"retry_after\":3}" } ] } }
-```
-
-**A sealed call.** Appendix B's `alina-to-bharat`: the same kind of `send_message`, sealed to Bharat's leaf key because a terminating edge sits in front of his server (§13). The arguments of `sealed_call` are the envelope's four members:
-
-```json
-{ "jsonrpc": "2.0", "id": 10, "method": "tools/call", "params": {
-    "name": "sealed_call",
-    "arguments": { "protected": "eyJjdHkiOiJhcHBsaWNhdGlv…", "enc": "BDtCX1LmUSqSnb_0…",
-                   "ct": "kCRX1NHxkygGve7H…", "sig": "FALrKT-0zNjr4vwA…" } } }
-```
-
-`protected` decodes to the header, and `ct` opens to the plaintext call, which carries Alina's chain because Bharat has not seen her leaf (§13.2):
-
-```json
-{"cty":"application/hdtp-call+json","exp":1789301400,"kid":"sha256:zCJ2MAykJsOSW0BAAOFRDSisojCaqSSnI_A7-XQtOXE","msg_id":"vec-v1-alina-to-bharat","suite":"HDTP-SEAL-P256","ts":1789300800,"v":1}
-```
-
-```json
-{"method":"tools/call","params":{"name":"send_message","arguments":{"msg_id":"vec-1","text":"hello from the HDTP test vectors"}},"chain":["MIIBuTCCAW…","MIIBMTCB5K…"]}
-```
-
-The answer is a tool result whose text is an envelope of the same four members, sealed back to Alina's leaf key; it opens to `{"result": …, "leaf": "sha256:…"}`, the inner tool result beside the fingerprint of Bharat's leaf, which Alina already holds.
-
-**A renewed key.** An envelope sealed to a leaf key the host has since replaced is answered in plaintext with the current chain (§14.4); the caller validates it against its pin and seals again.
-
-```json
-{ "jsonrpc": "2.0", "id": 11, "result": { "isError": true, "content": [ { "type": "text",
-    "text": "{\"code\":\"certificate_renewed\",\"data\":{\"chain\":[\"MIIBuTCCAW…\",\"MIIBMTCB5K…\"]}}" } ] } }
+{ "isError": true, "content": [ { "type": "text",
+    "text": "{\"code\":\"rate_limited\",\"retry_after\":3}" } ] }
 ```
 
 **The calendar example.** With `calendar.availability` and `calendar.book` granted (§6.2, §8), availability and a booking — the arguments, and then the text of each result:
@@ -119,4 +91,54 @@ The answer is a tool result whose text is an envelope of the same four members, 
 
 ```json
 { "booking_id": "bk_91h2", "ics": "BEGIN:VCALENDAR\r\n…\r\nEND:VCALENDAR\r\n" }
+```
+
+**The envelope around it.** The message above as it crosses the wire (§13). The arguments of `sealed_call` are the envelope's four members:
+
+```json
+{ "jsonrpc": "2.0", "id": 10, "method": "tools/call", "params": {
+    "name": "sealed_call",
+    "arguments": { "protected": "eyJjdHkiOiJhcHBsaWNhdGlv…", "enc": "BDtCX1LmUSqSnb_0…",
+                   "ct": "kCRX1NHxkygGve7H…", "sig": "FALrKT-0zNjr4vwA…" } } }
+```
+
+`protected` decodes to the header, and `ct` opens to the plaintext. Bharat already holds Alina's leaf, so it is named by fingerprint, beside the credential of the key that made `sig`:
+
+```json
+{"cty":"application/hdtp-call+json","kid":"sha256:zCJ2MAykJsOSW0BAAOFRDSisojCaqSSnI_A7-XQtOXE","msg_id":"6d2f…","suite":"HDTP-SEAL-XWING","ts":1799300800,"v":2}
+```
+
+```json
+{"method":"tools/call","params":{"name":"send_message","arguments":{"msg_id":"b2f6b7f0-…","text":"…"}},"leaf":"sha256:…","cred":"eyJhbGciOi…"}
+```
+
+The credential's claims (§14.6):
+
+```json
+{"exp":1799366400,"jti":"mX3v…","key":{"crv":"Ed25519","kty":"OKP","x":"11qY…"},"nbf":1799280000,"platform":"q83vEjRWeJCrze8SNFZ4kA","purpose":"sign","root":"sha256:…"}
+```
+
+The answer is a tool result whose text is an envelope of the same four members, sealed back to Alina's sealing key; it opens to `{"result": …, "leaf": "sha256:…", "cred": "…"}`.
+
+**An agent's call.** Alina's agent books at Bharat's server under a grant (§15). `sig` is the agent's, and `agent` stands where `cred` stood:
+
+```json
+{"method":"tools/call","params":{"name":"book_slot","arguments":{"msg_id":"5d0c7e21-…","slot":{…},"subject":"Coffee catch-up"}},"leaf":"sha256:…","agent":{"cred":"eyJhbGciOi…","grants":[{"grant":"eyJhbGciOi…","cred":"eyJhbGciOi…"}]}}
+```
+
+The grant's claims, and those of the receipt that comes back beside the result:
+
+```json
+{"agent":"Zm9v…","aud":["sha256:…"],"cnst":{"calls":5},"depth":0,"exp":1799304400,"iss":"NzbL…","jti":"c0pR…","nbf":1799300800,"perm":["calendar.availability","calendar.book"],"platform":"q83vEjRWeJCrze8SNFZ4kA","root":"sha256:…","sub":"0ZcO…"}
+```
+
+```json
+{"caller":{"agent":"Zm9v…","platform":"q83vEjRWeJCrze8SNFZ4kA","root":"sha256:…"},"decision":"permit","grant":"c0pR…","iat":1799300802,"jti":"h7Qe…","out":"Vn3s…","platform":"Kx1p…","req":"pZGm…","root":"sha256:…","tool":"book_slot"}
+```
+
+**A renewed key.** An envelope sealed to a key the host has since replaced is answered in plaintext with the current chain (§14.4); the caller validates it against its pin and seals again.
+
+```json
+{ "jsonrpc": "2.0", "id": 11, "result": { "isError": true, "content": [ { "type": "text",
+    "text": "{\"code\":\"certificate_renewed\",\"data\":{\"chain\":[\"MIIUQD…\",\"MIIV0T…\"]}}" } ] } }
 ```

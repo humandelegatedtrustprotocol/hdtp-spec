@@ -3,12 +3,12 @@
 import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 import { renderSpec } from './markdown.mjs'
-import { root } from './spec-source.mjs'
+import { isDraft, root } from './spec-source.mjs'
 
 export function specLayout(bundle, release, rights, { must = false, slugify, idPrefix } = {}) {
   // A next-version editorial preview or an old external fixture without a
   // bibliography does not yet have a complete RFC reference set.
-  if (bundle.dir === 'draft' || !bundle.references.length || !rights) {
+  if (isDraft(bundle.dir) || !bundle.references.length || !rights) {
     const display = renderSpec(release.body, { must, slugify, idPrefix })
     const diagrams = [...release.body.matchAll(/^```mermaid\n([\s\S]*?)\n```/gm)].map(m => m[1])
     return { ...display, diagrams, layout: 'source-preview' }
